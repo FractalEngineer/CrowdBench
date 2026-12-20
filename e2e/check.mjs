@@ -4,10 +4,24 @@ try {
   const p = await browser.newPage({ viewport: { width: 1366, height: 850 } });
   p.setDefaultTimeout(5000);
   p.on("pageerror", console.error);
+  await p.addInitScript(() =>
+    localStorage.setItem("crowdbench-selection", "public-previous"),
+  );
+  async function checkDefaults() {
+    await expect(p.locator(".legend button")).toHaveText([
+      /#1 Community · Lucid-AIO_0802_25k_WONKYNIPS_GF-1610/,
+      /#2 Community · Lucid-AIO_0802_25k_STOUT_GF-1610/,
+    ]);
+    await expect(p.locator(".metric-selector input:checked")).toHaveCount(4);
+    for (const k of ["Throttle", "Current", "Power", "Efficiency"])
+      await expect(p.getByLabel("Show " + k, { exact: true })).toBeChecked();
+    await expect(p.locator(".recharts-line-curve")).toHaveCount(8);
+  }
   await p.goto(process.argv[2] || "http://localhost:5192/CrowdBench/");
   const click = (name) =>
     p.getByRole("button", { name, exact: true }).first().click();
   await p.locator(".recharts-line-curve").first().waitFor();
+  await checkDefaults();
   const companion = p.locator(".companion-link");
   await expect(companion).toHaveAttribute(
     "href",
@@ -99,7 +113,17 @@ try {
   await p.screenshot({ path: "test-results/setup.png", fullPage: true });
   await click("Save run");
   await p.locator(".runs").waitFor();
+  await p.getByLabel("Show Power", { exact: true }).uncheck();
   await p.reload();
+  await checkDefaults();
+  for (const k of ["Current", "Power", "Efficiency"])
+    await p.getByLabel("Show " + k, { exact: true }).uncheck();
+  await p.getByLabel("Show Thrust", { exact: true }).check();
+  for (const picked of await p
+    .locator(".runs tr:has(.public-status) input")
+    .all())
+    await picked.uncheck();
+  await p.getByLabel("Compare Local Saved", { exact: true }).check();
   await expect(
     p.locator(".runs tbody tr").filter({ hasText: "Saved" }),
   ).toContainText("F405");
@@ -198,10 +222,6 @@ try {
   await choose("Test voltage", "4S");
   await click("Save run");
   await expect(p.locator(".runs tbody tr")).toHaveCount(2 + communityCount);
-  for (const picked of await p
-    .locator(".runs tr:has(.public-status) input:checked")
-    .all())
-    await picked.uncheck();
   await click("KV");
   await expect(
     p.locator(".runs tbody tr:has(.unpublished)").first(),

@@ -50,6 +50,11 @@ import {
   matches,
   type Filters,
 } from "./Setup";
+// 0802, 25,000 KV, GF-1610. The first run is the solid baseline.
+const defaultComparison = [
+  "public-20a0d6ab-0614-457d-95e9-b8078cd1ca99", // Wonky Nips
+  "public-a57c7659-9ee8-4cae-9d8f-247db09d27a6", // Stout
+];
 const columns = {
   source: "Source",
   status: "Status",
@@ -102,7 +107,12 @@ export default function App() {
   const [filter, search] = useState(""),
     [sort, order] = useState<Key | null>(null),
     [direction, reverse] = useState(1);
-  const [metrics, show] = useState<Metric[]>(["throttle", "thrustG"]);
+  const [metrics, show] = useState<Metric[]>([
+    "throttle",
+    "current",
+    "power",
+    "efficiency",
+  ]);
   const demo = ready && !entries.length;
   const data = demo ? examples : entries;
 
@@ -159,22 +169,14 @@ export default function App() {
       db.close();
       items.push(...community);
       setEntries(items);
-      const saved = localStorage
-        .getItem("crowdbench-selection")
-        ?.split(",")
-        .filter((id) => items.some((e) => e.id === id));
-      select(
-        items.length
-          ? (saved?.slice(0, 3) ?? items.slice(0, 2).map((e) => e.id))
-          : ["0", "1"],
+      const available = (items.length ? items : examples).map((e) => e.id);
+      const preferred = defaultComparison.filter((id) =>
+        available.includes(id),
       );
+      select([...new Set([...preferred, ...available])].slice(0, 2));
       loaded(true);
     });
   }, []);
-  useEffect(() => {
-    if (ready && !demo)
-      localStorage.setItem("crowdbench-selection", ids.join(","));
-  }, [ready, demo, ids]);
   function navigate(next: boolean, item: Entry | null = null) {
     add(next);
     edit(item);

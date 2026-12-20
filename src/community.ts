@@ -1,0 +1,87 @@
+import { fields, readSetup } from "./Setup";
+import { normalize, type Entry } from "./types";
+export const repo = "https://github.com/FractalEngineer/CrowdBench";
+export function recordFor(e: Entry) {
+  const setup = Object.fromEntries(
+    [...Object.keys(fields), "propUnit", "pitchUnit"].map((key) => [
+      key,
+      e[key as keyof Entry],
+    ]),
+  );
+  return {
+    id: e.id,
+    name: e.name,
+    ...setup,
+    selected: e.motors,
+    samples: e.samples,
+  };
+}
+export function validateRecord(text: string, file: string): Entry {
+  const e = JSON.parse(text);
+  if (
+    !/^[a-f0-9-]{36}$/.test(e.id) ||
+    file !== e.id + ".json" ||
+    typeof e.name !== "string" ||
+    !e.name.trim()
+  )
+    throw Error("Invalid run name or file ID.");
+  const allowed = new Set([
+    "id",
+    "name",
+    ...Object.keys(fields),
+    "propUnit",
+    "pitchUnit",
+    "selected",
+    "samples",
+  ]);
+  if (Object.keys(e).some((k) => !allowed.has(k)))
+    throw Error("Unexpected record fields.");
+  const form = new FormData();
+  for (const k of Object.keys(fields)) {
+    if (k === "linked" || k === "loadCell") {
+      if (!["Yes", "No"].includes(e[k]))
+        throw Error("Specify " + fields[k] + ".");
+      if (e[k] === "No") continue;
+    }
+    form.set(k, e[k] ?? "");
+  }
+  for (const k of ["propUnit", "pitchUnit"]) {
+    if (!["in", "mm"].includes(e[k])) throw Error("Check prop units.");
+    form.set(k, e[k]);
+  }
+  const setup = readSetup(form);
+  for (const [key, value] of Object.entries(setup))
+    if (e[key] !== value) throw Error("Check " + key + " in Edit setup.");
+  if (e.linked === "Yes" && (e.fc !== e.esc || e.fcBrand !== e.escBrand))
+    throw Error("Check AIO details.");
+  if (
+    !Array.isArray(e.selected) ||
+    !e.selected.every((i: number) => Number.isInteger(i) && i >= 0 && i < 8)
+  )
+    throw Error("Invalid motor selection.");
+  const log = normalize(e, e.name);
+  const channels = new Set([
+    "t",
+    "throttle",
+    "voltage",
+    "current",
+    "power",
+    "rpm",
+    "escTemperature",
+    "thrustG",
+  ]);
+  for (const sample of e.samples)
+    if (Object.keys(sample).some((k) => !channels.has(k)))
+      throw Error("Unexpected measurement fields.");
+  if (log.samples.at(-1)!.t <= log.samples[0].t)
+    throw Error("Invalid run duration.");
+  return { ...log, ...setup, id: "public-" + e.id, info: "Community run" };
+}
+const files = import.meta.glob("../runs/*.json", {
+  eager: true,
+  query: "?raw",
+  import: "default",
+});
+export const community = Object.entries(files).map(([file, text]) =>
+  validateRecord(String(text), file.split("/").pop()!),
+);

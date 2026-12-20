@@ -1,3 +1,6 @@
+import { community, repo } from "./community";
+import { Review } from "./Review";
+import { stator } from "./Setup";
 import { useEffect, useState, useMemo } from "react";
 import {
   Activity,
@@ -45,6 +48,7 @@ import {
 } from "./Setup";
 const columns = {
   name: "Run",
+  stator: "Stator",
   ...fields,
   peak: "Peak thrust (g)",
   amps: "Peak (A)",
@@ -72,6 +76,7 @@ function download(entry: Entry) {
   setTimeout(() => URL.revokeObjectURL(a.href), 1000);
 }
 export default function App() {
+  const [review, submit] = useState<Entry | null>(null);
   const [light, theme] = useState(localStorage.theme === "light"),
     [mini, collapse] = useState(false);
   const [entries, setEntries] = useState<Entry[]>([]),
@@ -97,6 +102,7 @@ export default function App() {
     () =>
       data.map((e) => ({
         ...e,
+        stator: stator(e),
         peak: peak(e, "thrustG"),
         amps: peak(e, "current"),
         watts: peak(e, "power"),
@@ -132,6 +138,7 @@ export default function App() {
       await fn();
     } catch (e) {
       warn((e as Error).message);
+      window.scrollTo(0, 0);
     } finally {
       setBusy(false);
     }
@@ -141,6 +148,7 @@ export default function App() {
       const db = await library();
       const items: Entry[] = (await db.getAll("entries")).map(restore);
       db.close();
+      items.push(...community);
       setEntries(items);
       const saved = localStorage
         .getItem("crowdbench-selection")
@@ -194,7 +202,7 @@ export default function App() {
   }, [draft]);
   async function save(form: FormData) {
     if (!draft) return;
-    const setup = readSetup(form);
+    const setup = readSetup(form, entries);
     const entry = {
       ...draft,
       ...setup,
@@ -228,6 +236,7 @@ export default function App() {
   }
   return (
     <div className="app-shell" data-theme={light ? "light" : "dark"}>
+      {review && <Review entry={review} close={() => submit(null)} />}
       <aside className={"sidebar" + (mini ? " collapsed" : "")}>
         <div className="sidebar-head">
           <a className="brand" href="./">
@@ -390,7 +399,7 @@ export default function App() {
                     <button
                       disabled={busy}
                       onClick={() =>
-                        perform(async () => list(await browserRuns()))
+                        perform(async () => list(await browserRuns(entries)))
                       }
                     >
                       Find local runs
@@ -412,7 +421,10 @@ export default function App() {
                   {runs?.map((r) => (
                     <div className="local" key={r.id}>
                       <div>
-                        {r.notes || r.profile.name}
+                        {r.notes || r.profile.name}{" "}
+                        {r.inLibrary && (
+                          <strong className="marker">In library</strong>
+                        )}
                         <p>
                           {new Date(r.startedAt).toLocaleString()} · {r.state} ·{" "}
                           {r.sampleCount ?? r.samples.length} samples
@@ -424,7 +436,7 @@ export default function App() {
                           perform(async () => edit(await readRun(r.id)))
                         }
                       >
-                        Use run
+                        {r.inLibrary ? "Import again" : "Use run"}
                       </button>
                     </div>
                   ))}
@@ -446,7 +458,9 @@ export default function App() {
                   <button
                     onClick={() => {
                       navigate(true);
-                      void perform(async () => list(await browserRuns()));
+                      void perform(async () =>
+                        list(await browserRuns(entries)),
+                      );
                     }}
                   >
                     Find local runs
@@ -605,40 +619,65 @@ export default function App() {
                               {k === "name" ? (
                                 <div className="actions" title={e.info}>
                                   {e.name}
-                                  {!demo && (
-                                    <>
-                                      <button
-                                        title="Edit setup"
-                                        onClick={() =>
-                                          navigate(
-                                            true,
-                                            data.find(
-                                              (item) => item.id === e.id,
-                                            ),
-                                          )
-                                        }
-                                      >
-                                        <Pencil size={14} />
-                                      </button>
-                                      <button
-                                        title="Download JSON"
-                                        onClick={() => download(e)}
-                                      >
-                                        <Download size={14} />
-                                      </button>
-                                      <button
-                                        title="Delete run"
-                                        onClick={() =>
-                                          perform(() =>
-                                            remove(
-                                              data.find((x) => x.id === e.id)!,
-                                            ),
-                                          )
-                                        }
-                                      >
-                                        <Trash2 size={14} />
-                                      </button>
-                                    </>
+                                  {e.id.startsWith("public-") ? (
+                                    <a
+                                      className="marker"
+                                      href={
+                                        repo +
+                                        "/blob/main/runs/" +
+                                        e.id.slice(7) +
+                                        ".json"
+                                      }
+                                      target="_blank"
+                                      rel="noreferrer"
+                                    >
+                                      Community ↗
+                                    </a>
+                                  ) : (
+                                    !demo && (
+                                      <>
+                                        <button
+                                          className="review"
+                                          title="Submit for review"
+                                          onClick={() => submit(e)}
+                                        >
+                                          Submit for review
+                                        </button>
+                                        <button
+                                          title="Edit setup"
+                                          onClick={() =>
+                                            navigate(
+                                              true,
+                                              data.find(
+                                                (item) => item.id === e.id,
+                                              ),
+                                            )
+                                          }
+                                        >
+                                          <Pencil size={14} />
+                                        </button>
+                                        <button
+                                          title="Download JSON"
+                                          onClick={() => download(e)}
+                                        >
+                                          <Download size={14} />
+                                        </button>
+                                        <button
+                                          title="Delete run"
+                                          onClick={() =>
+                                            perform(() =>
+                                              remove(
+                                                data.find(
+                                                  (x) => x.id === e.id,
+                                                )!,
+                                              ),
+                                            )
+                                          }
+                                        >
+                                          <Trash2 size={14} />
+                                        </button>
+                                      </>
+                                    )
                                   )}
                                 </div>
                               ) : k in fields ? (

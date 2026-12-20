@@ -1,6 +1,49 @@
 import { useState } from "react";
 import type { Entry, Setup, Log } from "./types";
 
+import { ComboBox } from "./ComboBox";
+export function format(k: string, s: string) {
+  if (
+    !numeric.includes(k) ||
+    !s ||
+    !Number.isFinite(Number(s)) ||
+    Number(s) <= 0
+  )
+    return s;
+  const n = Number(s);
+  if (k === "diameter" || k === "height")
+    return (n < 10 ? "0" : "") + String(n);
+  if (k === "prop" || k === "pitch")
+    return Number.isInteger(n) ? n.toFixed(1) : String(n);
+  return s;
+}
+export const stator = (e: Pick<Entry, "diameter" | "height">) =>
+  format("diameter", String(e.diameter)) + format("height", String(e.height));
+const canonical = (s: string) => s.trim().replace(/\s+/g, " ").toLowerCase();
+export function suggestions(
+  entries: Entry[],
+  k: Field | "name",
+  unit?: string,
+) {
+  const unique = new Map<string, string>();
+  for (const e of entries) {
+    let text = String(e[k] ?? "").trim();
+    if (!text) continue;
+    if (
+      (k === "prop" || k === "pitch") &&
+      unit &&
+      unit !== e[k === "prop" ? "propUnit" : "pitchUnit"]
+    )
+      text = String(
+        Number((Number(text) * (unit === "in" ? 1 / 25.4 : 25.4)).toFixed(10)),
+      );
+    const label = format(k, text);
+    if (!unique.has(canonical(label))) unique.set(canonical(label), label);
+  }
+  return Array.from(unique.values())
+    .sort((a, b) => a.localeCompare(b, undefined, { numeric: true }))
+    .map((id) => ({ id, label: id }));
+}
 export const fields = {
   diameter: "Stator diameter (mm)",
   height: "Stator height (mm)",
@@ -45,6 +88,8 @@ export function setupValues(raw: Partial<Setup> & { aio?: string }) {
   values.fc ||= String(raw.aio ?? "");
   values.propUnit = raw.propUnit === "mm" ? "mm" : "in";
   values.pitchUnit = raw.pitchUnit === "mm" ? "mm" : "in";
+  for (const k of ["diameter", "height", "prop", "pitch"] as const)
+    values[k] = format(k, values[k]);
   return values;
 }
 export function restore(entry: Entry) {
@@ -56,15 +101,37 @@ export function restore(entry: Entry) {
     pitchUnit: values.pitchUnit,
   } as Entry;
 }
-export function readSetup(form: FormData) {
+export function readSetup(form: FormData, entries: Entry[] = []) {
   const values = Object.fromEntries(
     setupKeys.map((k) => [k, String(form.get(k) ?? "").trim()]),
   ) as Values;
   for (const k of ["linked", "loadCell"] as const)
     values[k] = form.has(k) ? "Yes" : "No";
   for (const k of Object.keys(fields) as Field[]) {
+    if (
+      numeric.includes(k) &&
+      (!/^(?:\d+\.?\d*|\.\d+)$/.test(values[k]) ||
+        !Number.isFinite(Number(values[k])) ||
+        Number(values[k]) <= 0)
+    )
+      throw Error("Enter a positive number for " + fields[k] + ".");
+    if (
+      k === "cells" &&
+      (!Number.isInteger(Number(values[k])) || Number(values[k]) > 12)
+    )
+      throw Error("Select a 1S–12S pack.");
+    if (!numeric.includes(k) && k !== "notes") {
+      const match = suggestions(entries, k).find(
+        (o) => canonical(o.label) === canonical(values[k]),
+      );
+      values[k] = match?.label ?? values[k].replace(/\s+/g, " ");
+    }
     if (!values[k] && !optional.includes(k))
       throw Error("Enter " + fields[k] + ".");
+  }
+  if (values.linked === "Yes") {
+    values.fcBrand = values.escBrand;
+    values.fc = values.esc;
   }
   return Object.fromEntries(
     setupKeys.map((k) => [
@@ -85,6 +152,8 @@ export function SetupFields({
   function update(k: keyof Setup, value: string) {
     set({ ...v, [k]: value });
   }
+  const [name, rename] = useState(draft.name);
+  const [template, reuse] = useState("");
   function field(k: Field) {
     const source =
       linked && k === "fcBrand" ? "escBrand" : linked && k === "fc" ? "esc" : k;
@@ -103,118 +172,112 @@ export function SetupFields({
             : "Load cell used"}
         </label>
       );
-    if (k === "cells")
-      return (
-        <label key={k}>
-          {label}
-          <select
-            required
-            name={k}
-            value={v[k]}
-            onChange={(e) => update(k, e.target.value)}
-          >
-            <option value="">Select pack</option>
-            {Array.from({ length: 12 }, (_, i) => (
-              <option key={i} value={i + 1}>
-                {i + 1}S
-              </option>
-            ))}
-          </select>
-        </label>
-      );
+    const unit = k === "prop" ? "propUnit" : k === "pitch" ? "pitchUnit" : null;
+    const options =
+      k === "cells"
+        ? Array.from({ length: 12 }, (_, i) => ({
+            id: String(i + 1),
+            label: i + 1 + "S",
+          }))
+        : suggestions(entries, k, unit ? v[unit] : undefined);
     const input = (
-      <input
-        id={k}
+      <ComboBox
         name={k}
+        label={label}
         required={!optional.includes(k)}
-        readOnly={source !== k}
         value={v[source]}
-        onChange={(e) => update(k, e.target.value)}
-        {...(numeric.includes(k)
-          ? { type: "number", min: 0.000001, step: "any" }
-          : { pattern: optional.includes(k) ? undefined : ".*\\S.*" })}
+        onChange={(s) => update(k, s)}
+        readOnly={source !== k}
+        decimal={numeric.includes(k)}
+        options={options}
+        fixed={k === "cells"}
+        placeholder={k === "cells" ? "Select pack" : undefined}
+        format={(s) => format(k, s)}
       />
     );
-    if (k === "prop" || k === "pitch") {
-      const unit = k === "prop" ? "propUnit" : "pitchUnit";
-      return (
-        <div key={k}>
-          <label htmlFor={k}>{label}</label>
+    return (
+      <div key={k}>
+        <span>{label}</span>
+        {unit ? (
           <div className="dimension">
             {input}
-            <select
-              aria-label={label + " unit"}
+            <ComboBox
               name={unit}
+              label={label + " unit"}
+              fixed
               value={v[unit]}
-              onChange={(e) => {
-                const next = e.target.value;
+              options={["in", "mm"].map((id) => ({ id, label: id }))}
+              onChange={(next) => {
+                if (next === v[unit]) return;
                 set({
                   ...v,
                   [unit]: next,
-                  [k]: v[k]
-                    ? String(
-                        Number(
-                          (
-                            Number(v[k]) * (next === "in" ? 1 / 25.4 : 25.4)
-                          ).toFixed(10),
-                        ),
-                      )
-                    : "",
+                  [k]:
+                    v[k] && Number(v[k]) > 0
+                      ? format(
+                          k,
+                          String(
+                            Number(
+                              (
+                                Number(v[k]) * (next === "in" ? 1 / 25.4 : 25.4)
+                              ).toFixed(10),
+                            ),
+                          ),
+                        )
+                      : v[k],
                 });
               }}
-            >
-              <option>in</option>
-              <option>mm</option>
-            </select>
+            />
           </div>
-        </div>
-      );
-    }
-    return (
-      <label key={k}>
-        {label}
-        {k === "notes" ? (
-          <textarea
-            name={k}
-            rows={2}
-            value={v[k]}
-            onChange={(e) => update(k, e.target.value)}
-          />
         ) : (
           input
         )}
-      </label>
+      </div>
     );
   }
   return (
     <>
       <div className="setup-grid">
-        <label>
-          Run name
-          <input required name="name" defaultValue={draft.name} />
-        </label>
+        <div>
+          <span>Run name</span>
+          <ComboBox
+            required
+            label="Run name"
+            name="name"
+            options={suggestions(entries, "name")}
+            value={name}
+            onChange={rename}
+          />
+        </div>
         {!draft.id && entries.length > 0 && (
-          <label className="reuse">
-            Reuse setup
-            <select
-              defaultValue=""
-              onChange={(e) => {
-                const source = entries.find(
-                  (item) => item.id === e.target.value,
-                );
-                if (source) set({ ...setupValues(source), notes: v.notes });
+          <div className="reuse">
+            <span>Reuse setup</span>
+            <ComboBox
+              label="Reuse setup"
+              fixed
+              placeholder="Choose a saved run"
+              value={template}
+              options={entries.map((e) => ({
+                id: e.id,
+                label:
+                  e.name +
+                  " · " +
+                  stator(e) +
+                  " · " +
+                  e.kv +
+                  " KV · " +
+                  e.cells +
+                  "S",
+              }))}
+              onChange={(id) => {
+                const source = entries.find((e) => e.id === id);
+                if (source) {
+                  reuse(id);
+                  set({ ...setupValues(source), notes: v.notes });
+                }
               }}
-            >
-              <option value="" disabled>
-                Choose a saved run
-              </option>
-              {entries.map((item) => (
-                <option key={item.id} value={item.id}>
-                  {item.name} · {item.kv} KV · {item.cells}S
-                </option>
-              ))}
-            </select>
-          </label>
+            />
+          </div>
         )}
       </div>
       {Object.entries(groups).map(([group, keys]) => (
@@ -243,15 +306,18 @@ export function comparisonValue(e: Entry, k: string) {
 export function display(e: Entry, k: Field) {
   if (k === "cells") return e.cells + "S";
   if (k === "pitch" || k === "prop")
-    return e[k] + " " + e[k === "prop" ? "propUnit" : "pitchUnit"];
-  return String(e[k] || "—");
+    return format(k, String(e[k])) + e[k === "prop" ? "propUnit" : "pitchUnit"];
+  return format(k, String(e[k] || "—"));
 }
 export type Filters = Partial<Record<Field, string>>;
 function choice(e: Entry, k: Field) {
   const mm = comparisonValue(e, k);
   return mm === undefined
     ? display(e, k)
-    : Number((mm / 25.4).toFixed(6)) + " in / " + mm + " mm";
+    : format(k, String(Number((mm / 25.4).toFixed(6)))) +
+        "in / " +
+        format(k, String(mm)) +
+        "mm";
 }
 export function matches(e: Entry, filters: Filters) {
   return (Object.keys(filters) as Field[]).every(

@@ -42,11 +42,18 @@ try {
       };
     });
   });
+
+  const choose = async (label, option) => {
+    const input = p.getByRole("combobox", { name: label, exact: true });
+    await input.focus();
+    await input.fill(option);
+    await input.press("Enter");
+  };
   await click("Find local runs");
   await click("Use run");
   for (const [k, v] of Object.entries({
-    diameter: "22",
-    height: "7.5",
+    diameter: "8",
+    height: "2",
     kv: "1900",
     prop: "5",
     pitch: "4.1",
@@ -62,22 +69,38 @@ try {
   }))
     await p.locator("[name=" + k + "]").fill(v);
 
-  await p.locator("select[name=cells]").selectOption("12");
+  await choose("Test voltage", "12S");
   await p.locator("[name=loadCell]").check();
-  await p.locator("[name=propUnit]").selectOption("mm");
-  await expect(p.locator("[name=prop]")).toHaveValue("127");
+  await choose("Prop diameter unit", "mm");
+  await expect(p.locator("[name=prop]")).toHaveValue("127.0");
   await p.screenshot({ path: "test-results/setup.png", fullPage: true });
   await click("Save run");
   await p.locator(".runs").waitFor();
   await p.reload();
   await expect(p.locator("tbody tr").last()).toContainText("F405");
+
+  await expect(p.locator(".runs")).toContainText("0802");
+  await click("Submit for review");
+  await p.locator("summary").click();
+  const record = JSON.parse(await p.locator("dialog textarea").inputValue());
+  expect(record.sourceId).toBeUndefined();
+  expect(record.kv).toBe(1900);
+  await click("Close");
   await click("Import runs");
+  await click("Find local runs");
+  await expect(p.getByText("In library", { exact: true })).toBeVisible();
+
   await p.locator("#files").setInputFiles({
     name: "new.csv",
     mimeType: "text/csv",
     buffer: Buffer.from("time_ms,throttle_pct,thrust_g\n0,0,0\n100,50,75"),
   });
-  await p.locator(".reuse select").selectOption({ index: 1 });
+
+  await choose("Reuse setup", "Saved");
+  await expect(p.locator("[name=diameter]")).toHaveValue("08");
+  await expect(p.locator("[name=height]")).toHaveValue("02");
+  await choose("Motor brand", "xin");
+  await expect(p.locator("[name=motorBrand]")).toHaveValue("Xing");
 
   await expect(p.locator("[name=fc]")).toHaveValue("F405");
   await p.locator("[name=linked]").check();
@@ -87,7 +110,7 @@ try {
   await expect(p.locator("[name=fc]")).toHaveValue("F405");
   await p.locator("[name=linked]").check();
   await p.locator("[name=loadCell]").uncheck();
-  await p.locator("[name=propUnit]").selectOption("in");
+  await choose("Prop diameter unit", "in");
   for (const [k, v] of Object.entries({
     diameter: "20",
     height: "5",
@@ -97,7 +120,7 @@ try {
     esc: "Bluejay",
   }))
     await p.locator("[name=" + k + "]").fill(v);
-  await p.locator("select[name=cells]").selectOption("4");
+  await choose("Test voltage", "4S");
   await click("Save run");
   await expect(p.locator(".runs tbody tr")).toHaveCount(2);
   await click("KV");
@@ -109,7 +132,7 @@ try {
   await expect(filters.locator("select")).toHaveCount(18);
   await filters
     .getByLabel("Prop diameter")
-    .selectOption({ label: "5 in / 127 mm" });
+    .selectOption({ label: "5.0in / 127.0mm" });
   await expect(p.locator(".runs tbody tr")).toHaveCount(2);
   await filters.getByLabel("AIO").selectOption("Yes");
   await expect(p.locator(".runs tbody tr")).toHaveCount(1);

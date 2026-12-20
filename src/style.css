@@ -759,3 +759,126 @@ p a,
     grid-template-columns: repeat(auto-fit, minmax(125px, 1fr));
   }
 }
+.combobox {
+  position: relative;
+  width: 100%;
+  min-width: 0;
+}
+.combobox > input {
+  width: 100%;
+  padding-right: 36px;
+}
+.combobox-arrow {
+  position: absolute;
+  right: 1px;
+  top: 1px;
+  bottom: 1px;
+  width: 32px;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  color: var(--muted);
+}
+.combobox-list {
+  position: absolute;
+  left: 0;
+  right: 0;
+  top: calc(100% + 4px);
+  z-index: 30;
+  max-height: 260px;
+  overflow: auto;
+  border: 1px solid var(--border);
+  border-radius: 3px;
+  background: var(--surface);
+  box-shadow: 0 5px 16px #0003;
+}
+.combobox-list [role="option"] {
+  padding: 9px 11px;
+  cursor: pointer;
+  overflow-wrap: anywhere;
+}
+.combobox-list [aria-selected="true"] {
+  color: var(--accent);
+}
+.combobox-list .combobox-active {
+  background: var(--control);
+}
+.combobox-empty {
+  padding: 10px;
+  color: var(--muted);
+}
+.combobox > textarea {
+  padding-right: 34px;
+}
+.combobox-list {
+  max-height: 185px;
+  min-width: 100%;
+  width: max-content;
+  max-width: min(320px, 100vw - 60px);
+}
+.combobox-list [role="option"] {
+  white-space: pre-wrap;
+}
+.dimension .combobox:last-child {
+  width: 76px;
+  flex-shrink: 0;
+}
+.setup-grid > div {
+  min-width: 0;
+  font-size: 13px;
+}
+.setup-grid > div > span {
+  display: block;
+  margin-bottom: 6px;
+}
+.setup-grid > div > .combobox {
+  margin-top: 6px;
+}
+.setup-section:last-of-type .combobox-list {
+  bottom: calc(100% + 4px);
+  top: auto;
+}
+.runs button.review {
+  color: var(--text);
+  border: 1px solid var(--border);
+  padding: 4px 7px;
+}
+dialog.panel {
+  position: fixed;
+  max-width: min(560px, 94vw);
+  color: var(--text);
+  line-height: 1.55;
+}
+dialog::backdrop {
+  background: #0009;
+}
+dialog li {
+  margin: 10px 0;
+}
+dialog a.primary {
+  display: inline-block;
+  padding: 6px 12px;
+  border-radius: 3px;
+}
+dialog a.primary:hover {
+  color: black;
+}
+dialog textarea {
+  font-family: monospace;
+  font-size: 12px;
+}
+.marker {
+  color: var(--accent);
+  font-size: 12px;
+  margin-left: 8px;
+}
+.combobox-list {
+  width: 100%;
+  min-width: 0;
+}
+.combobox [role="option"] {
+  padding-inline: 8px;
+}
+.combobox > input[readonly] {
+  opacity: 0.65;
+}

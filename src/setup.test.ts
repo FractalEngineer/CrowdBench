@@ -7,7 +7,7 @@ test("legacy AIO text and original inch dimensions remain available", () => {
   expect(v).toMatchObject({
     fc: "F405",
     esc: "AM32",
-    prop: "5",
+    prop: "5.0",
     pitch: "4.5",
     propUnit: "in",
     pitchUnit: "in",
@@ -35,7 +35,7 @@ test("only motor model, prop model and notes can be blank", () => {
 test("mixed units filter together across multiple fields", () => {
   const e = { ...examples[0], prop: 127, propUnit: "mm" as const };
   expect(
-    matches(e, { prop: "5 in / 127 mm", cells: "6S", loadCell: "Yes" }),
+    matches(e, { prop: "5.0in / 127.0mm", cells: "6S", loadCell: "Yes" }),
   ).toBe(true);
-  expect(matches(e, { prop: "5 in / 127 mm", cells: "4S" })).toBe(false);
+  expect(matches(e, { prop: "5.0in / 127.0mm", cells: "4S" })).toBe(false);
 });

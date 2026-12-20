@@ -10,6 +10,7 @@ export type Sample = {
   escTemperature?: number[];
 };
 export type Log = {
+  sourceId?: string;
   name: string;
   samples: Sample[];
   motors: number[];
@@ -127,6 +128,12 @@ export function normalize(run: any, name: string): Log {
       run.selected.includes(i),
   );
   return {
+    sourceId:
+      typeof run.sourceId === "string"
+        ? run.sourceId
+        : typeof run.id === "string" && !run.cells
+          ? run.id
+          : undefined,
     name: String(run.name || run.notes || name),
     samples,
     motors,
@@ -140,7 +147,25 @@ export function normalize(run: any, name: string): Log {
       .join(" · "),
   };
 }
-export async function browserRuns() {
+export function sameTrace(a: Sample[], b: Sample[]) {
+  return (
+    a.length === b.length &&
+    a.every((s, i) => {
+      const t = b[i];
+      return (
+        s.t === t.t &&
+        s.throttle === t.throttle &&
+        s.voltage === t.voltage &&
+        s.current === t.current &&
+        s.power === t.power &&
+        s.thrustG === t.thrustG &&
+        String(s.rpm) === String(t.rpm) &&
+        String(s.escTemperature) === String(t.escTemperature)
+      );
+    })
+  );
+}
+export async function browserRuns(entries: Entry[] = []) {
   if (!(await indexedDB.databases()).some((d) => d.name === "betabench"))
     return [];
   const db = await openDB("betabench", undefined, {
@@ -149,9 +174,28 @@ export async function browserRuns() {
     },
   });
   try {
-    return (await db.getAll("runs"))
+    const runs = (await db.getAll("runs"))
       .filter((r) => r.state !== "running")
       .sort((a, b) => b.startedAt.localeCompare(a.startedAt));
+    const ids = new Set(entries.map((e) => e.sourceId).filter(Boolean));
+    const legacy = entries.filter((e) => !e.sourceId);
+    for (const r of runs) {
+      r.inLibrary = ids.has(r.id);
+      const candidates = legacy.filter(
+        (e) => e.samples.length === (r.sampleCount ?? r.samples.length),
+      );
+      if (!r.inLibrary && candidates.length) {
+        try {
+          const log = await readRun(r.id);
+          r.inLibrary = candidates.some((e) =>
+            sameTrace(e.samples, log.samples),
+          );
+        } catch {
+          /* Leave damaged records selectable so the import can report the error. */
+        }
+      }
+    }
+    return runs;
   } finally {
     db.close();
   }

@@ -23,7 +23,17 @@ export type Setup = {
   pitch: number;
   cells: number;
   esc: string;
-  aio: string;
+  motorBrand: string;
+  propBrand: string;
+  escBrand: string;
+  escFirmware: string;
+  fcBrand: string;
+  fc: string;
+  fcFirmware: string;
+  linked: "Yes" | "No";
+  loadCell: "Yes" | "No";
+  propUnit: "in" | "mm";
+  pitchUnit: "in" | "mm";
   motor: string;
   propeller: string;
   notes: string;
@@ -186,7 +196,17 @@ export const examples: Entry[] = ["Freestyle", "Race", "Long range"].map(
       pitch: [4.3, 4.8, 3.5][i],
       cells,
       esc: ["BLHeli_32 50A", "AM32 60A", "Bluejay 45A"][i],
-      aio: i === 2 ? "F405" : "",
+      linked: i === 2 ? ("Yes" as const) : ("No" as const),
+      loadCell: "Yes" as const,
+      motorBrand: ["T-Motor", "iFlight", "EMAX"][i],
+      propBrand: ["Gemfan", "HQProp", "Gemfan"][i],
+      escBrand: "SpeedyBee",
+      escFirmware: ["BLHeli_32", "AM32", "Bluejay"][i],
+      fcBrand: "SpeedyBee",
+      fc: i === 2 ? "Bluejay 45A" : "F405",
+      fcFirmware: "Betaflight 4.5",
+      propUnit: "in" as const,
+      pitchUnit: "in" as const,
       motor: "",
       propeller: "",
       notes: "",

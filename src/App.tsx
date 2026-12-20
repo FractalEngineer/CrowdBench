@@ -28,23 +28,21 @@ import {
   parse,
   examples,
   type Entry,
-  type Setup,
   type Log,
 } from "./types";
 
-const fields = {
-  diameter: "Stator Ø (mm)",
-  height: "Height (mm)",
-  kv: "KV",
-  prop: "Prop Ø (in)",
-  pitch: "Pitch (in)",
-  cells: "Voltage",
-  esc: "ESC",
-  aio: "AIO FC",
-  motor: "Motor model",
-  propeller: "Prop model",
-  notes: "Notes",
-};
+import {
+  SetupFields,
+  FilterPanel,
+  fields,
+  setupValues,
+  restore,
+  readSetup,
+  display,
+  comparisonValue,
+  matches,
+  type Filters,
+} from "./Setup";
 const columns = {
   name: "Run",
   ...fields,
@@ -85,6 +83,9 @@ export default function App() {
   const [runs, list] = useState<any[] | null>(null),
     [error, warn] = useState(""),
     [busy, setBusy] = useState(false);
+  const [filters, change] = useState<Filters>({}),
+    [expanded, expand] = useState(false);
+  const activeCount = Object.values(filters).filter(Boolean).length;
   const [filter, search] = useState(""),
     [sort, order] = useState<Key | null>(null),
     [direction, reverse] = useState(1);
@@ -102,23 +103,27 @@ export default function App() {
       })),
     [data],
   );
-  const visible = rows.filter((e) =>
-    keys
-      .map((k) => (k === "cells" ? e.cells + "S" : e[k]))
-      .join(" ")
-      .toLowerCase()
-      .includes(filter.toLowerCase()),
+  const visible = rows.filter(
+    (e) =>
+      matches(e, filters) &&
+      keys
+        .map((k) => (k in fields ? display(e, k as keyof typeof fields) : e[k]))
+        .join(" ")
+        .toLowerCase()
+        .includes(filter.toLowerCase()),
   );
   if (sort)
     visible.sort(
       (a, b) =>
-        (!isNaN(Number(a[sort])) && !isNaN(Number(b[sort]))
-          ? Number(a[sort]) - Number(b[sort])
-          : String(a[sort] ?? "").localeCompare(
-              String(b[sort] ?? ""),
-              undefined,
-              { numeric: true, sensitivity: "base" },
-            )) * direction,
+        (sort === "prop" || sort === "pitch"
+          ? comparisonValue(a, sort)! - comparisonValue(b, sort)!
+          : !isNaN(Number(a[sort])) && !isNaN(Number(b[sort]))
+            ? Number(a[sort]) - Number(b[sort])
+            : String(a[sort] ?? "").localeCompare(
+                String(b[sort] ?? ""),
+                undefined,
+                { numeric: true, sensitivity: "base" },
+              )) * direction,
     );
   async function perform(fn: () => Promise<void>) {
     warn("");
@@ -134,7 +139,7 @@ export default function App() {
   useEffect(() => {
     void perform(async () => {
       const db = await library();
-      const items: Entry[] = await db.getAll("entries");
+      const items: Entry[] = (await db.getAll("entries")).map(restore);
       db.close();
       setEntries(items);
       const saved = localStorage
@@ -170,13 +175,9 @@ export default function App() {
         if (text.trimStart().startsWith("{")) {
           const raw = JSON.parse(text);
           if (raw.id && raw.cells && raw.esc)
-            Object.assign(
-              log,
-              Object.fromEntries(
-                Object.keys(fields).map((k) => [k, String(raw[k] ?? "")]),
-              ),
-              { info: String(raw.info ?? "") },
-            );
+            Object.assign(log, setupValues(raw), {
+              info: String(raw.info ?? ""),
+            });
         }
         logs.push(log);
       } catch (e) {
@@ -188,18 +189,12 @@ export default function App() {
       setQueue(logs.slice(1));
     }
   }
+  useEffect(() => {
+    if (draft) window.scrollTo(0, 0);
+  }, [draft]);
   async function save(form: FormData) {
     if (!draft) return;
-    const setup = Object.fromEntries(form) as unknown as Setup;
-    for (const k of [
-      "diameter",
-      "height",
-      "kv",
-      "prop",
-      "pitch",
-      "cells",
-    ] as const)
-      setup[k] = Number(setup[k]);
+    const setup = readSetup(form);
     const entry = {
       ...draft,
       ...setup,
@@ -215,9 +210,10 @@ export default function App() {
     if (!draft.id) {
       select([entry.id, ...(demo ? [] : ids)].slice(0, 3));
       search("");
+      change({});
     }
     if (queue.length) {
-      edit({ ...setup, ...queue[0] });
+      edit({ ...setup, notes: "", ...queue[0] });
       setQueue(queue.slice(1));
     } else navigate(false);
   }
@@ -335,90 +331,7 @@ export default function App() {
                   </span>
                 </div>
                 <p>{draft.info}</p>
-                {!draft.id && entries.length > 0 && (
-                  <label className="reuse">
-                    Reuse setup
-                    <select
-                      defaultValue=""
-                      onChange={(e) => {
-                        const source = entries.find(
-                          (item) => item.id === e.target.value,
-                        );
-                        const form = e.target.form;
-                        if (!source || !form) return;
-                        for (const key of Object.keys(
-                          fields,
-                        ) as (keyof Setup)[]) {
-                          const control = form.elements.namedItem(key);
-                          if (
-                            key !== "notes" &&
-                            (control instanceof HTMLInputElement ||
-                              control instanceof HTMLSelectElement)
-                          )
-                            control.value = String(source[key]);
-                        }
-                      }}
-                    >
-                      <option value="" disabled>
-                        Choose a saved run
-                      </option>
-                      {entries.map((item) => (
-                        <option key={item.id} value={item.id}>
-                          {item.name} · {item.kv} KV · {item.cells}S
-                        </option>
-                      ))}
-                    </select>
-                  </label>
-                )}
-                <div className="fields">
-                  <label>
-                    Run name
-                    <input required name="name" defaultValue={draft.name} />
-                  </label>
-                  {(Object.keys(fields) as (keyof Setup)[]).map((k) => (
-                    <label key={k}>
-                      {fields[k]}
-                      {["aio", "motor", "propeller", "notes"].includes(k)
-                        ? " (optional)"
-                        : ""}
-                      {k === "cells" ? (
-                        <select
-                          name={k}
-                          required
-                          defaultValue={draft.cells ?? ""}
-                        >
-                          <option value="">Select pack</option>
-                          {Array.from({ length: 12 }, (_, i) => (
-                            <option key={i} value={i + 1}>
-                              {i + 1}S
-                            </option>
-                          ))}
-                        </select>
-                      ) : [
-                          "esc",
-                          "aio",
-                          "motor",
-                          "propeller",
-                          "notes",
-                        ].includes(k) ? (
-                        <input
-                          required={k === "esc"}
-                          name={k}
-                          defaultValue={draft[k]}
-                        />
-                      ) : (
-                        <input
-                          required
-                          type="number"
-                          min="0.001"
-                          step="any"
-                          name={k}
-                          defaultValue={draft[k]}
-                        />
-                      )}
-                    </label>
-                  ))}
-                </div>
+                <SetupFields draft={draft} entries={entries} />
                 <div className="actions">
                   <button disabled={busy} className="primary">
                     {queue.length
@@ -607,6 +520,27 @@ export default function App() {
               <section className="panel">
                 <div className="section-heading">
                   <h2>Test runs</h2>
+                  <button
+                    aria-expanded={expanded}
+                    onClick={() => expand(!expanded)}
+                  >
+                    Filters{activeCount ? " (" + activeCount + ")" : ""}
+                  </button>
+                  {(activeCount > 0 || filter) && (
+                    <>
+                      <small>
+                        {visible.length} of {data.length} runs
+                      </small>
+                      <button
+                        onClick={() => {
+                          change({});
+                          search("");
+                        }}
+                      >
+                        Clear filters
+                      </button>
+                    </>
+                  )}
                   <input
                     type="search"
                     placeholder="Search runs or hardware"
@@ -614,6 +548,9 @@ export default function App() {
                     onChange={(e) => search(e.target.value)}
                   />
                 </div>
+                {expanded && (
+                  <FilterPanel data={data} filters={filters} change={change} />
+                )}
                 <div className="scroll">
                   <table className="runs">
                     <thead>
@@ -704,8 +641,8 @@ export default function App() {
                                     </>
                                   )}
                                 </div>
-                              ) : k === "cells" ? (
-                                e.cells + "S"
+                              ) : k in fields ? (
+                                display(e, k as keyof typeof fields)
                               ) : (
                                 e[k] || "—"
                               )}

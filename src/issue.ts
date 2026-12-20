@@ -48,6 +48,8 @@ export async function issueDraft(
         "",
         data,
         "",
+        "GitHub checks this recording automatically. Once it’s marked **Ready for review**, a maintainer can comment `/approve` to publish it.",
+        "",
         "<!-- CrowdBench SHA256 " + digest + " -->",
       ].join("\n"),
       labels: "run submission",

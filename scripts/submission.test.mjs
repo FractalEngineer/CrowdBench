@@ -105,3 +105,71 @@ test("long runs use a short link and require the matching file", async () => {
   expect(checkedBody(issue, approved, file)).toBe(file);
   expect(() => checkedBody(issue, approved, "{}")).toThrow();
 });
+
+import { check } from "./check-run.mjs";
+import { validateRecord } from "../src/community";
+const approve = { ...event, comment: { body: "/approve" } };
+test("simple approval selects just one GitHub attachment and requires write access", () => {
+  expect(approval(approve, "write")).toBe(url);
+  expect(() => approval(approve, "read")).toThrow();
+  expect(() =>
+    approval(
+      { ...approve, issue: { ...event.issue, state: "closed" } },
+      "admin",
+    ),
+  ).toThrow();
+  expect(() =>
+    approval({ ...approve, issue: { ...event.issue, body: "" } }, "admin"),
+  ).toThrow("Missing attachment");
+  expect(() =>
+    approval(
+      {
+        ...approve,
+        issue: {
+          ...event.issue,
+          body: url + "\n" + url.replace("12345", "67890"),
+        },
+      },
+      "write",
+    ),
+  ).toThrow("Multiple recordings");
+});
+test("check labels missing, mismatched and invalid recordings", async () => {
+  expect(
+    (await check({ ...event.issue, body: "### Run file" }, validateRecord))
+      .label,
+  ).toBe("Missing attachment");
+  expect(
+    (
+      await check(event.issue, validateRecord, () => {
+        throw Error("The run does not match the original submission.");
+      })
+    ).label,
+  ).toBe("File mismatch");
+  expect(
+    (
+      await check(event.issue, validateRecord, () => ({
+        body: "{}",
+        file: "runs/x.json",
+      }))
+    ).label,
+  ).toBe("Invalid recording");
+});
+test("an embedded issue passes the same checks and /approve resolves its recording", async () => {
+  const record = {
+    ...examples[0],
+    samples: examples[0].samples.slice(0, 8),
+    id: crypto.randomUUID(),
+  };
+  const draft = await issueDraft(record);
+  const issue = {
+    ...event.issue,
+    body: new URL(draft.url).searchParams.get("body"),
+  };
+  const result = await check(issue, validateRecord);
+  expect(result.label).toBe("Ready for review");
+  expect(result.entry.submittedBy).toBe("Pilot");
+  expect(approval({ ...approve, issue }, "admin")).toBe(
+    await fingerprint(JSON.stringify(recordFor(record))),
+  );
+});

@@ -8,11 +8,12 @@ jobs:
     if: >-
       !github.event.issue.pull_request &&
       github.event.issue.state == 'open' &&
-      startsWith(github.event.comment.body, '/publish ') &&
+      (github.event.comment.body == '/approve' || startsWith(github.event.comment.body, '/publish ')) &&
       contains(fromJSON('["OWNER","MEMBER","COLLABORATOR"]'), github.event.comment.author_association)
     runs-on: ubuntu-latest
     permissions:
       contents: write
+      issues: read
     outputs:
       revision: ${{ steps.publish.outputs.revision }}
     steps:

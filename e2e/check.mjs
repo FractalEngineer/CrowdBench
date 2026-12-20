@@ -111,9 +111,7 @@ try {
   await expect(
     review.getByRole("heading", { name: /Xing Micro/ }),
   ).toBeVisible();
-  await expect(review.getByLabel("Approval command")).toHaveValue(
-    /^\/publish [a-f0-9]{64}$/,
-  );
+  await expect(review.getByLabel("Approval command")).toHaveValue("/approve");
   expect(JSON.parse(await review.locator("textarea").inputValue())).toEqual(
     record,
   );

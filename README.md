@@ -16,18 +16,13 @@ Each import adds searchable suggestions to the setup editor. The BetaBench histo
 2. Choose **Submit via GitHub**. Sign in if prompted. The issue title and description start with the motor manufacturer and model. Short recordings are embedded in a review link as losslessly compressed JSON. The complete recording travels in the URL to GitHub and may remain in your browser history. For longer recordings, CrowdBench downloads a file instead. Drag that file into the issue and wait for the upload to finish. Choose **Create issue**. Only submit completed hardware tests you can publish.
 3. Follow the issue for review feedback. The GitHub account that creates the issue is automatically credited under **Submitted by** on publication. Approved tests appear as community rows in the library and populate the setup suggestions. Your local copy remains editable.
 
+GitHub checks the issue when it opens, reopens or changes. **Missing attachment** means the original issue description needs a file. **File mismatch** means the JSON differs from the prepared run. Edit the issue description and replace the file with the exact download. An attachment in a comment is not checked. Keep the hidden checksum in place.
+
 ## Maintainer review
 
-Inspect the setup and trace for duplicates, personal information and consistent hardware naming. Ask for a new draft if the recording needs correction.
-
-- For embedded runs, follow **Review the full run in CrowdBench**. The preview shows the chart, hardware and JSON without saving anything to your library. To approve, copy the exact approval command shown below the chart into a comment on the original issue.
-- For files, import the attached JSON in CrowdBench. To approve, copy the GitHub attachment link and post a comment containing only the following command with the actual link.
-
-```text
-/publish https://github.com/user-attachments/files/12345678/CrowdBench-example.json
-```
-
-Only maintainers with write access can approve. The workflow verifies the approved recording against its SHA-256 checksum (older file submissions use the exact attachment URL), sets attribution from the issue author regardless of any username in an older file and runs the validation suite and build. On success it adds a new record to main with a closing reference to the issue and deploys the updated library. It cannot replace an existing record. Check [publication runs](https://github.com/FractalEngineer/CrowdBench/actions/workflows/review.yml) for errors.
+1. Look for **Ready for review**. The [check summary](https://github.com/FractalEngineer/CrowdBench/actions/workflows/check-run.yml) shows the sample count, duration and measurement ranges. You can also run the check manually for an existing issue by entering its number.
+2. Open the embedded review link or import the attached JSON into CrowdBench. Check the hardware, measurements, private information and duplicates.
+3. To publish, comment `/approve` on the original issue. Only a maintainer with write access can approve. The workflow rechecks the issue, verifies its recording, credits the issue author, runs the tests and build, and adds a new record to main. The commit references the issue for closure and the Pages workflow deploys the library. Existing records cannot be overwritten. Check [publication runs](https://github.com/FractalEngineer/CrowdBench/actions/workflows/review.yml) for errors.
 
 ## Development
 

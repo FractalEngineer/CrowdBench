@@ -139,8 +139,9 @@ export function Review({ entry, close }: { entry: Entry; close: () => void }) {
           </div>
 
           <p>
-            A maintainer will review your run before it appears in the community
-            library.
+            Check the issue label after submission. If the file is missing or
+            does not match, edit the original issue description and attach the
+            correct JSON. GitHub will check again.
           </p>
         </>
       )}

@@ -12,3 +12,5 @@ I recorded this completed hardware test and agree to publish the attached data.
 ### Run file
 
 <!-- Drag the downloaded CrowdBench JSON file here. Wait for the upload to finish before creating the issue. -->
+
+GitHub checks this recording automatically. Once it’s marked **Ready for review**, a maintainer can comment `/approve` to publish it.

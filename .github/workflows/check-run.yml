@@ -1,0 +1,38 @@
+name: Check submitted run
+run-name: Check CrowdBench issue ${{ inputs.number || github.event.issue.number }}
+on:
+  issues:
+    types: [opened, edited, reopened]
+  workflow_dispatch:
+    inputs:
+      number:
+        description: Run issue number
+        required: true
+        type: string
+permissions:
+  contents: read
+  issues: write
+concurrency:
+  group: check-run-${{ inputs.number || github.event.issue.number }}
+  cancel-in-progress: true
+jobs:
+  validate:
+    if: >-
+      github.event_name == 'workflow_dispatch' ||
+      contains(github.event.issue.labels.*.name, 'run submission') ||
+      contains(github.event.issue.body, 'CrowdBench SHA256') ||
+      contains(github.event.issue.body, '### Run file')
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci
+      - run: node scripts/check-run.mjs
+        env:
+          GH_TOKEN: ${{ github.token }}
+          ISSUE_NUMBER: ${{ inputs.number || github.event.issue.number }}

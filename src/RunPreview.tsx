@@ -1,5 +1,5 @@
 import { useEffect, useState } from "react";
-import { fingerprint, unpack } from "./issue";
+import { unpack } from "./issue";
 import { validateRecord } from "./community";
 import { display, setupFields, stator } from "./Setup";
 import {
@@ -13,7 +13,6 @@ export function RunPreview({ payload }: { payload: string }) {
   const [preview, set] = useState<{
     entry: Entry;
     body: string;
-    digest: string;
   }>();
   const [error, fail] = useState(false);
   const [metrics, show] = useState<Metric[]>(["throttle", "thrustG"]);
@@ -22,8 +21,8 @@ export function RunPreview({ payload }: { payload: string }) {
     async function read() {
       const body = await unpack(payload);
       const entry = validateRecord(body, JSON.parse(body).id + ".json");
-      const digest = await fingerprint(body);
-      if (live) set({ entry, body, digest });
+
+      if (live) set({ entry, body });
     }
     read().catch(() => {
       if (live) fail(true);
@@ -95,15 +94,15 @@ export function RunPreview({ payload }: { payload: string }) {
                   <textarea readOnly rows={8} value={preview.body} />
                 </details>
                 <p>
-                  Maintainers can approve this exact recording by posting the
-                  following comment on the original issue.
+                  After checking the recording, maintainers can post this
+                  comment on the original issue to publish it.
                 </p>
                 <input
                   readOnly
                   aria-label="Approval command"
                   style={{ width: "100%" }}
                   onFocus={(e) => e.target.select()}
-                  value={"/publish " + preview.digest}
+                  value="/approve"
                 />
               </section>
             </>

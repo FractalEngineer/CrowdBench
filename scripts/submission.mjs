@@ -9,6 +9,28 @@ import {
 import { execFileSync } from "node:child_process";
 import { pathToFileURL } from "node:url";
 
+export function submissionSource(issue) {
+  const body = issue.body ?? "";
+  const files = [
+    ...new Set(
+      body.match(
+        /https:\/\/github\.com\/user-attachments\/files\/\d+\/[a-zA-Z0-9._-]+\.json(?=[)\s>]|$)/g,
+      ) ?? [],
+    ),
+  ];
+  const embedded = body.includes(
+    "https://fractalengineer.github.io/CrowdBench/#review=",
+  );
+  if (!files.length && !embedded) throw Error("Missing attachment");
+  if (files.length + Number(embedded) !== 1) throw Error("Multiple recordings");
+  if (embedded) {
+    const digest = body.match(/<!-- CrowdBench SHA256 ([a-f0-9]{64}) -->/)?.[1];
+    if (!digest) throw Error("Invalid recording");
+    return digest;
+  }
+  return files[0];
+}
+
 export function approval(event, permission) {
   const { comment, issue } = event;
   if (
@@ -19,6 +41,7 @@ export function approval(event, permission) {
   )
     throw Error("Only maintainers can approve an open issue.");
 
+  if (comment.body.trim() === "/approve") return submissionSource(issue);
   const inline = comment.body.trim().match(/^\/publish ([a-f0-9]{64})$/);
   if (inline) return inline[1];
   const match = comment.body
@@ -74,7 +97,36 @@ export function stage(body, issue) {
     body: JSON.stringify({ ...record, submittedBy }),
   };
 }
-function gh(...args) {
+export function loadRun(issue, url = submissionSource(issue)) {
+  const attachment = !url.startsWith("https://")
+    ? undefined
+    : execFileSync(
+        "curl",
+        [
+          "--fail",
+          "--silent",
+          "--show-error",
+          "--location",
+          "--max-redirs",
+          "3",
+          "--proto",
+          "=https",
+          "--max-filesize",
+          "25000000",
+          "--max-time",
+          "60",
+          url,
+        ],
+        {
+          encoding: "utf8",
+          maxBuffer: 25000000,
+          env: { PATH: process.env.PATH },
+        },
+      );
+
+  return stage(checkedBody(issue, url, attachment), issue);
+}
+export function gh(...args) {
   return execFileSync("gh", ["api", ...args], { encoding: "utf8" }).trim();
 }
 function main() {
@@ -87,35 +139,7 @@ function main() {
       ".permission",
     );
     const url = approval(event, permission);
-    const attachment = !url.startsWith("https://")
-      ? undefined
-      : execFileSync(
-          "curl",
-          [
-            "--fail",
-            "--silent",
-            "--show-error",
-            "--location",
-            "--max-redirs",
-            "3",
-            "--proto",
-            "=https",
-            "--max-filesize",
-            "25000000",
-            "--max-time",
-            "60",
-            url,
-          ],
-          {
-            encoding: "utf8",
-            maxBuffer: 25000000,
-            env: { PATH: process.env.PATH },
-          },
-        );
-    const { file, body: attributed } = stage(
-      checkedBody(event.issue, url, attachment),
-      event.issue,
-    );
+    const { file, body: attributed } = loadRun(event.issue, url);
     mkdirSync("runs", { recursive: true });
     writeFileSync(file, attributed, { flag: "wx" });
     appendFileSync(process.env.GITHUB_OUTPUT, "file=" + file + "\n");
@@ -126,6 +150,15 @@ function main() {
     if (staged.file !== file || staged.body !== bytes.toString())
       throw Error("Invalid filename.");
     // Omitting a blob SHA makes GitHub refuse to overwrite an existing file.
+    const current = JSON.parse(gh(repo + "/issues/" + event.issue.number));
+    if (
+      current.state !== "open" ||
+      current.body !== event.issue.body ||
+      current.user.login !== event.issue.user.login
+    )
+      throw Error(
+        "Issue changed during review. Check the latest submission before approving again.",
+      );
     const request = {
       branch: "main",
       message:

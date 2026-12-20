@@ -1,3 +1,4 @@
+import { libraryRows, isCommunity, type LibraryRow } from "./library";
 import { community, repo } from "./community";
 import { Review } from "./Review";
 import { stator } from "./Setup";
@@ -15,6 +16,9 @@ import {
   Pencil,
   Trash2,
   ArrowUpDown,
+  Check,
+  HardDrive,
+  Globe,
   FileUp,
   X,
 } from "lucide-react";
@@ -47,6 +51,8 @@ import {
   type Filters,
 } from "./Setup";
 const columns = {
+  source: "Source",
+  status: "Status",
   name: "Run",
   stator: "Stator",
   ...fields,
@@ -97,18 +103,19 @@ export default function App() {
   const [metrics, show] = useState<Metric[]>(["throttle", "thrustG"]);
   const demo = ready && !entries.length;
   const data = demo ? examples : entries;
-  const selected = ids.flatMap((id) => data.filter((e) => e.id === id));
+
   const rows = useMemo(
     () =>
-      data.map((e) => ({
+      libraryRows(data, demo).map((e) => ({
         ...e,
         stator: stator(e),
         peak: peak(e, "thrustG"),
         amps: peak(e, "current"),
         watts: peak(e, "power"),
       })),
-    [data],
+    [data, demo],
   );
+  const selected = ids.flatMap((id) => rows.filter((e) => e.id === id));
   const visible = rows.filter(
     (e) =>
       matches(e, filters) &&
@@ -225,14 +232,35 @@ export default function App() {
       setQueue(queue.slice(1));
     } else navigate(false);
   }
-  async function remove(e: Entry) {
-    if (!confirm("Delete “" + e.name + "” from CrowdBench on this device?"))
-      return;
+  async function remove(row: LibraryRow) {
+    const e = row.entry;
+    if (isCommunity(e) || demo) return;
+    const message = row.publishedCopy
+      ? "Delete the local copy of “" +
+        e.name +
+        "”? The community run will remain available." +
+        (row.edited ? " Local edits will be lost." : "")
+      : "Delete “" + e.name + "” from CrowdBench on this device?";
+    if (!confirm(message)) return;
     const db = await library();
     await db.delete("entries", e.id);
     db.close();
     setEntries(entries.filter((x) => x !== e));
-    select(entries.length === 1 ? ["0", "1"] : ids.filter((id) => id !== e.id));
+    select(
+      entries.length === 1
+        ? ["0", "1"]
+        : [
+            ...new Set(
+              ids.flatMap((id) =>
+                id !== e.id
+                  ? [id]
+                  : row.publishedCopy
+                    ? [row.publishedCopy.id]
+                    : [],
+              ),
+            ),
+          ],
+    );
   }
   return (
     <div className="app-shell" data-theme={light ? "light" : "dark"}>
@@ -497,6 +525,7 @@ export default function App() {
                         series={selected.map((e) => ({
                           ...e,
                           notes: undefined,
+                          name: e.source + " · " + e.name,
                         }))}
                         selected={metrics}
                         unit="g"
@@ -519,7 +548,7 @@ export default function App() {
                               strokeDasharray={chartPattern(i).dash}
                             />
                           </svg>
-                          #{i + 1} {e.name}
+                          #{i + 1} {e.source} · {e.name}
                           <X size={13} />
                         </button>
                       ))}
@@ -563,7 +592,7 @@ export default function App() {
                   />
                 </div>
                 {expanded && (
-                  <FilterPanel data={data} filters={filters} change={change} />
+                  <FilterPanel data={rows} filters={filters} change={change} />
                 )}
                 <div className="scroll">
                   <table className="runs">
@@ -602,7 +631,7 @@ export default function App() {
                           <td>
                             <input
                               type="checkbox"
-                              aria-label={"Compare " + e.name}
+                              aria-label={"Compare " + e.source + " " + e.name}
                               checked={ids.includes(e.id)}
                               disabled={ids.length === 3 && !ids.includes(e.id)}
                               onChange={() =>
@@ -616,68 +645,116 @@ export default function App() {
                           </td>
                           {keys.map((k) => (
                             <td key={k}>
-                              {k === "name" ? (
+                              {k === "source" ? (
+                                isCommunity(e) ? (
+                                  <a
+                                    className="origin public"
+                                    href={
+                                      repo +
+                                      "/blob/main/runs/" +
+                                      e.id.slice(7) +
+                                      ".json"
+                                    }
+                                    target="_blank"
+                                    rel="noreferrer"
+                                    title="Open the published recording on GitHub"
+                                  >
+                                    <Globe size={14} />
+                                    Community ↗
+                                  </a>
+                                ) : (
+                                  <span className="origin">
+                                    <HardDrive size={14} />
+                                    {e.source}
+                                  </span>
+                                )
+                              ) : k === "status" ? (
+                                demo ? (
+                                  "—"
+                                ) : isCommunity(e) ? (
+                                  <span className="public-status">
+                                    <Check size={14} />
+                                    Published
+                                  </span>
+                                ) : (
+                                  <button
+                                    className={
+                                      "publication " +
+                                      (e.publishedCopy
+                                        ? "published"
+                                        : "unpublished")
+                                    }
+                                    disabled={busy}
+                                    title={
+                                      e.publishedCopy
+                                        ? "Delete local copy only"
+                                        : "Review and submit this run"
+                                    }
+                                    aria-label={
+                                      e.publishedCopy
+                                        ? "Published · Delete local copy"
+                                        : "Unpublished · Submit for review"
+                                    }
+                                    onClick={() =>
+                                      e.publishedCopy
+                                        ? perform(() => remove(e))
+                                        : submit(e.entry)
+                                    }
+                                  >
+                                    <span className="state">{e.status}</span>
+                                    <span className="action">
+                                      {e.publishedCopy ? (
+                                        <>
+                                          <Trash2 size={13} />
+                                          Delete
+                                        </>
+                                      ) : (
+                                        <>
+                                          <Upload size={13} />
+                                          Submit
+                                        </>
+                                      )}
+                                    </span>
+                                  </button>
+                                )
+                              ) : k === "name" ? (
                                 <div className="actions" title={e.info}>
-                                  {e.name}
-                                  {e.id.startsWith("public-") ? (
-                                    <a
+                                  <span className="run-title" title={e.name}>
+                                    {e.name}
+                                  </span>
+                                  {e.edited && (
+                                    <small
                                       className="marker"
-                                      href={
-                                        repo +
-                                        "/blob/main/runs/" +
-                                        e.id.slice(7) +
-                                        ".json"
-                                      }
-                                      target="_blank"
-                                      rel="noreferrer"
+                                      title="This local setup differs from the published run"
                                     >
-                                      Community ↗
-                                    </a>
-                                  ) : (
-                                    !demo && (
-                                      <>
+                                      Local edits
+                                    </small>
+                                  )}
+                                  {e.source === "Local" && (
+                                    <>
+                                      <button
+                                        title="Edit setup"
+                                        onClick={() => navigate(true, e.entry)}
+                                      >
+                                        <Pencil size={14} />
+                                      </button>
+                                      <button
+                                        title="Download JSON"
+                                        onClick={() => download(e.entry)}
+                                      >
+                                        <Download size={14} />
+                                      </button>
+                                      {!e.publishedCopy && (
                                         <button
-                                          className="review"
-                                          title="Review & submit"
-                                          onClick={() => submit(e)}
-                                        >
-                                          Review & submit
-                                        </button>
-                                        <button
-                                          title="Edit setup"
+                                          title="Delete local run"
                                           onClick={() =>
-                                            navigate(
-                                              true,
-                                              data.find(
-                                                (item) => item.id === e.id,
-                                              ),
-                                            )
-                                          }
-                                        >
-                                          <Pencil size={14} />
-                                        </button>
-                                        <button
-                                          title="Download JSON"
-                                          onClick={() => download(e)}
-                                        >
-                                          <Download size={14} />
-                                        </button>
-                                        <button
-                                          title="Delete run"
-                                          onClick={() =>
-                                            perform(() =>
-                                              remove(
-                                                data.find(
-                                                  (x) => x.id === e.id,
-                                                )!,
-                                              ),
-                                            )
+                                            perform(() => remove(e))
                                           }
                                         >
                                           <Trash2 size={14} />
                                         </button>
-                                      </>
-                                    )
+                                      )}
+                                    </>
                                   )}
                                 </div>
                               ) : k in fields ? (

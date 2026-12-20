@@ -1,3 +1,4 @@
+import type { LibraryRow } from "./library";
 import { useState } from "react";
 import type { Entry, Setup, Log } from "./types";
 
@@ -73,11 +74,11 @@ const groups = {
   Propeller: ["prop", "pitch", "propBrand", "propeller"],
   ESC: ["escBrand", "esc", "escFirmware"],
   FC: ["fcBrand", "fc", "fcFirmware"],
-  Test: ["submittedBy", "linked", "cells", "loadCell", "notes"],
+  Test: ["linked", "cells", "loadCell", "notes"],
 } as const;
 const optional = ["motor", "propeller", "notes"];
 const numeric = ["diameter", "height", "kv", "prop", "pitch", "cells"];
-const setupKeys = [
+export const setupKeys = [
   ...Object.keys(setupFields),
   "propUnit",
   "pitchUnit",
@@ -292,9 +293,7 @@ export function SetupFields({
             {group === "FC" && field("linked")}
           </div>
           <div className="setup-grid">
-            {keys
-              .filter((k) => k !== "linked" && k !== "submittedBy")
-              .map(field)}
+            {keys.filter((k) => k !== "linked").map(field)}
           </div>
         </section>
       ))}
@@ -316,8 +315,18 @@ export function display(e: Entry, k: Field) {
     return format(k, String(e[k])) + e[k === "prop" ? "propUnit" : "pitchUnit"];
   return format(k, String(e[k] || "—"));
 }
-export type Filters = Partial<Record<Field, string>>;
-function choice(e: Entry, k: Field) {
+const filterLabels = { source: "Source", status: "Status", ...fields };
+const filterGroups = {
+  Library: ["source", "status", "submittedBy"],
+  ...groups,
+} as const;
+type FilterKey = keyof typeof filterLabels;
+export type Filters = Partial<Record<FilterKey, string>>;
+function choice(
+  e: Entry & Partial<Pick<LibraryRow, "source" | "status">>,
+  k: FilterKey,
+) {
+  if (k === "source" || k === "status") return e[k] ?? "—";
   const mm = comparisonValue(e, k);
   return mm === undefined
     ? display(e, k)
@@ -326,8 +335,11 @@ function choice(e: Entry, k: Field) {
         format(k, String(mm)) +
         "mm";
 }
-export function matches(e: Entry, filters: Filters) {
-  return (Object.keys(filters) as Field[]).every(
+export function matches(
+  e: Entry & Partial<Pick<LibraryRow, "source" | "status">>,
+  filters: Filters,
+) {
+  return (Object.keys(filters) as FilterKey[]).every(
     (k) =>
       !filters[k] ||
       (k === "notes"
@@ -340,13 +352,13 @@ export function FilterPanel({
   filters,
   change,
 }: {
-  data: Entry[];
+  data: LibraryRow[];
   filters: Filters;
   change: (next: Filters) => void;
 }) {
   return (
     <div className="filters">
-      {Object.entries(groups).map(([group, keys]) => (
+      {Object.entries(filterGroups).map(([group, keys]) => (
         <section key={group}>
           <h3>{group}</h3>
           {keys.map((k) => {
@@ -355,20 +367,25 @@ export function FilterPanel({
               onChange: (e: { target: { value: string } }) =>
                 change({ ...filters, [k]: e.target.value }),
             };
-            const options = [...new Set(data.map((e) => choice(e, k)))].sort(
-              (a, b) =>
-                parseFloat(a) - parseFloat(b) ||
-                a.localeCompare(b, undefined, { numeric: true }),
-            );
+            const options =
+              k === "source"
+                ? ["Local", "Community"]
+                : k === "status"
+                  ? ["Unpublished", "Published"]
+                  : [...new Set(data.map((e) => choice(e, k)))].sort(
+                      (a, b) =>
+                        parseFloat(a) - parseFloat(b) ||
+                        a.localeCompare(b, undefined, { numeric: true }),
+                    );
             if (props.value && !options.includes(props.value))
               options.push(props.value);
             return (
               <label key={k}>
-                {fields[k]}
+                {filterLabels[k]}
                 {k === "notes" ? (
                   <input placeholder="Contains…" {...props} />
                 ) : (
-                  <select {...props}>
+                  <select aria-label={filterLabels[k]} {...props}>
                     <option value="">All</option>
                     {options.map((o) => (
                       <option value={o} key={o}>

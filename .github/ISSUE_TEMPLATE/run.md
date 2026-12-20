@@ -5,7 +5,7 @@ title: ""
 labels: run submission
 ---
 
-<!-- Open your saved run at https://fractalengineer.github.io/CrowdBench/ and choose Review & submit to prepare a prefilled issue. Start the title with the motor brand and model. -->
+<!-- Open your saved run at https://fractalengineer.github.io/CrowdBench/ and choose Submit on the yellow Unpublished button to prepare a prefilled issue. Start the title with the motor brand and model. -->
 
 I recorded this completed hardware test and agree to publish the attached data.
 

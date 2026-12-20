@@ -6,13 +6,17 @@
 2. Fill out Motor, Propeller, ESC, FC and Test. Only motor model, propeller model and notes are optional. Changing either prop unit converts its value. AIO links the FC brand and model to the ESC while keeping firmware independent. Unchecked boxes mean No. Reuse a previous setup to save typing.
 3. Use **Filters** to combine equipment, voltage, AIO, load cell and notes criteria. Equivalent prop dimensions share a filter value. Older entries can be edited to fill in previously unrecorded fields. Click column headings to sort. Select up to three runs to overlay by elapsed time. The first selection is the baseline for hover deltas. The chart samples long traces for display. Peak values use all samples. Efficiency is thrust in grams divided by positive electrical power in watts.
 
+### Local and community runs
+
+**Source** distinguishes browser copies from read-only community records. Use **Filters → Library** to combine source, publication status and GitHub submitter. Hover or focus **Unpublished** to submit a run. Once the community copy is available, refresh the library to see **Published** on your local row. Hover or focus it to delete the local copy after confirmation. The community version remains available. **Local edits** indicates differences that have not been published.
+
 The example traces are synthetic. CrowdBench stores copies of measurement channels and setup details in its own browser IndexedDB. Runs stay local until you open a GitHub submission. Other pages on the same origin share browser storage access. Download JSON from each row before clearing site data. Keep original BetaBench logs for raw device and calibration data.
 
 ## Submitting a run
 
 Each import adds searchable suggestions to the setup editor. The BetaBench history picker marks earlier imports by run ID, falling back to exact trace comparison for older records and CSV files.
 
-1. Choose **Review & submit** on your saved run. Check your name, notes and attachment for private information. Issues and uploaded files are public before review.
+1. Choose **Submit** on the yellow **Unpublished** button. Check your name, notes and attachment for private information. Issues and uploaded files are public before review.
 2. Choose **Submit via GitHub**. Sign in if prompted. The issue title and description start with the motor manufacturer and model. Short recordings are embedded in a review link as losslessly compressed JSON. The complete recording travels in the URL to GitHub and may remain in your browser history. For longer recordings, CrowdBench downloads a file instead. Drag that file into the issue and wait for the upload to finish. Choose **Create issue**. Only submit completed hardware tests you can publish.
 3. Follow the issue for review feedback. The GitHub account that creates the issue is automatically credited under **Submitted by** on publication. Approved tests appear as community rows in the library and populate the setup suggestions. Your local copy remains editable.
 

@@ -49,6 +49,9 @@ try {
     await input.fill(option);
     await input.press("Enter");
   };
+
+  const communityCount = await p.locator(".runs .public-status").count();
+  if (communityCount) await click("Import runs");
   await click("Find local runs");
   await click("Use run");
   await expect(p.locator("[name=submittedBy]")).toHaveCount(0);
@@ -79,10 +82,20 @@ try {
   await click("Save run");
   await p.locator(".runs").waitFor();
   await p.reload();
-  await expect(p.locator("tbody tr").last()).toContainText("F405");
+  await expect(
+    p.locator(".runs tbody tr").filter({ hasText: "Saved" }),
+  ).toContainText("F405");
 
   await expect(p.locator(".runs")).toContainText("0802");
-  await click("Review & submit");
+
+  const yellow = p.locator("button.unpublished").first();
+  await p.mouse.move(0, 0);
+  await expect(yellow.locator(".state")).toBeVisible();
+  await expect(yellow).toHaveCSS("background-color", "rgb(255, 187, 0)");
+  await yellow.hover();
+  await expect(yellow.locator(".action")).toBeVisible();
+  await expect(yellow).toHaveCSS("background-color", "rgb(73, 211, 145)");
+  await yellow.click();
   await p.locator("summary").click();
   const record = JSON.parse(await p.locator("dialog textarea").inputValue());
   expect(record.sourceId).toBeUndefined();
@@ -166,28 +179,94 @@ try {
     await p.locator("[name=" + k + "]").fill(v);
   await choose("Test voltage", "4S");
   await click("Save run");
-  await expect(p.locator(".runs tbody tr")).toHaveCount(2);
+  await expect(p.locator(".runs tbody tr")).toHaveCount(2 + communityCount);
+  for (const picked of await p
+    .locator(".runs tr:has(.public-status) input:checked")
+    .all())
+    await picked.uncheck();
   await click("KV");
-  await expect(p.locator(".runs tbody tr").first()).toContainText("1900");
+  await expect(
+    p.locator(".runs tbody tr:has(.unpublished)").first(),
+  ).toContainText("1900");
   await expect(p.locator(".recharts-line-curve")).toHaveCount(4);
 
   await click("Filters");
   const filters = p.locator(".filters");
-  await expect(filters.locator("select")).toHaveCount(19);
+  await expect(filters.locator("select")).toHaveCount(21);
+  await filters.getByLabel("Source").selectOption("Local");
   await filters
     .getByLabel("Prop diameter")
     .selectOption({ label: "5.0in / 127.0mm" });
   await expect(p.locator(".runs tbody tr")).toHaveCount(2);
-  await filters.getByLabel("AIO").selectOption("Yes");
+  await filters
+    .getByRole("combobox", { name: "AIO", exact: true })
+    .selectOption("Yes");
   await expect(p.locator(".runs tbody tr")).toHaveCount(1);
   await expect(p.locator(".runs tbody tr")).toContainText("Bluejay");
   await filters.getByLabel("Load cell").selectOption("Yes");
   await expect(p.locator(".runs tbody tr")).toHaveCount(0);
   await click("Clear filters");
+  await filters.getByLabel("Status").selectOption("Unpublished");
   await filters.getByLabel("Notes").fill("PASS");
   await expect(p.locator(".runs tbody tr")).toHaveCount(1);
   await p.screenshot({ path: "test-results/filters.png", fullPage: true });
   await click("Clear filters");
+
+  if (communityCount) {
+    const { readdir } = await import("node:fs/promises");
+    const first = (await readdir("runs")).find((file) =>
+      file.endsWith(".json"),
+    );
+    const record = JSON.parse(await readFile("runs/" + first, "utf8"));
+    const { submittedBy, selected, ...local } = record;
+    await p.evaluate(
+      async (entry) => {
+        const db = await new Promise((resolve) => {
+          const r = indexedDB.open("crowdbench");
+          r.onsuccess = () => resolve(r.result);
+        });
+        const tx = db.transaction("entries", "readwrite");
+        tx.objectStore("entries").put(entry);
+        await new Promise((resolve) => (tx.oncomplete = resolve));
+        db.close();
+      },
+      { ...local, info: "Local copy", motors: selected },
+    );
+    await p.reload();
+    const published = p.locator("button.published").first();
+    await p.mouse.move(0, 0);
+    await expect(published).toHaveCSS("background-color", "rgb(73, 211, 145)");
+    await p.screenshot({ path: "test-results/status.png", fullPage: true });
+    await click("Filters");
+    await filters.getByLabel("Submitted by").selectOption(submittedBy);
+    await filters.getByLabel("Status").selectOption("Published");
+    await filters.getByLabel("Source").selectOption("Community");
+    await expect(p.locator(".runs .publication")).toHaveCount(0);
+    await expect(p.locator(".runs .public-status").first()).toBeVisible();
+    await filters.getByLabel("Source").selectOption("Local");
+    await expect(p.locator(".runs tbody tr")).toHaveCount(1);
+    await p.locator(".runs tbody input").focus();
+    await p.keyboard.press("Tab");
+    await expect(published).toBeFocused();
+    await expect(published.locator(".action")).toHaveText("Delete");
+    await expect(published).toHaveCSS("background-color", "rgb(255, 105, 105)");
+    await published.hover();
+    await expect(published.locator(".action")).toBeVisible();
+    p.once("dialog", async (d) => {
+      expect(d.message()).toContain("community run will remain");
+      await d.dismiss();
+    });
+    await published.click();
+    await expect(published).toBeVisible();
+    p.once("dialog", (d) => d.accept());
+    await published.click();
+    await expect(published).toHaveCount(0);
+    await click("Clear filters");
+    await p.reload();
+    await expect(p.locator(".public-status")).toHaveCount(communityCount);
+    await expect(p.locator("button.published")).toHaveCount(0);
+    await click("Filters");
+  }
   await p.setViewportSize({ width: 390, height: 844 });
   await p.waitForTimeout(400);
   await p.screenshot({ path: "test-results/mobile.png", fullPage: true });

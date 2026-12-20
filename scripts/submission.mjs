@@ -161,11 +161,7 @@ function main() {
       );
     const request = {
       branch: "main",
-      message:
-        "Publish reviewed run from #" +
-        event.issue.number +
-        "\n\nCloses #" +
-        event.issue.number,
+      message: "Publish reviewed run from #" + event.issue.number,
       content: bytes.toString("base64"),
     };
     const revision = execFileSync(

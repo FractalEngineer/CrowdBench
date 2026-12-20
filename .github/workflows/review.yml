@@ -45,3 +45,20 @@ jobs:
     uses: ./.github/workflows/pages.yml
     with:
       revision: ${{ needs.approve.outputs.revision }}
+  close:
+    needs: deploy
+    runs-on: ubuntu-latest
+    permissions:
+      issues: write
+    steps:
+      - name: Mark the deployed submission as completed
+        env:
+          GH_TOKEN: ${{ github.token }}
+          NUMBER: ${{ github.event.issue.number }}
+        run: |
+          issue="repos/$GITHUB_REPOSITORY/issues/$NUMBER"
+          gh api "$issue" --method PATCH -f state=closed -f state_reason=completed --silent
+          gh api "$issue/labels" --method POST -F "labels[]=Already published" --silent
+          if gh api "$issue" --jq '.labels[].name' | grep -Fxq 'Ready for review'; then
+            gh api "$issue/labels/Ready%20for%20review" --method DELETE --silent
+          fi

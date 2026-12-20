@@ -22,7 +22,7 @@ GitHub checks the issue when it opens, reopens or changes. **Missing attachment*
 
 1. Look for **Ready for review**. The [check summary](https://github.com/FractalEngineer/CrowdBench/actions/workflows/check-run.yml) shows the sample count, duration and measurement ranges. You can also run the check manually for an existing issue by entering its number.
 2. Open the embedded review link or import the attached JSON into CrowdBench. Check the hardware, measurements, private information and duplicates.
-3. To publish, comment `/approve` on the original issue. Only a maintainer with write access can approve. The workflow rechecks the issue, verifies its recording, credits the issue author, runs the tests and build, and adds a new record to main. The commit references the issue for closure and the Pages workflow deploys the library. Existing records cannot be overwritten. Check [publication runs](https://github.com/FractalEngineer/CrowdBench/actions/workflows/review.yml) for errors.
+3. To publish, comment `/approve` on the original issue. Only a maintainer with write access can approve. The workflow rechecks the issue, verifies its recording, credits the issue author, runs the tests and build, and adds a new record to main. After Pages successfully deploys the library, the workflow closes the issue as completed. Existing records cannot be overwritten. Check [publication runs](https://github.com/FractalEngineer/CrowdBench/actions/workflows/review.yml) for errors.
 
 ## Development
 

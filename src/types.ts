@@ -1,0 +1,215 @@
+import { openDB } from "idb";
+export type Sample = {
+  t: number;
+  throttle: number;
+  voltage?: number;
+  current?: number;
+  power?: number;
+  thrustG?: number;
+  rpm?: number[];
+  escTemperature?: number[];
+};
+export type Log = {
+  name: string;
+  samples: Sample[];
+  motors: number[];
+  info: string;
+};
+export type Setup = {
+  diameter: number;
+  height: number;
+  kv: number;
+  prop: number;
+  pitch: number;
+  cells: number;
+  esc: string;
+  aio: string;
+  motor: string;
+  propeller: string;
+  notes: string;
+};
+export type Entry = Log & Setup & { id: string };
+export const library = () =>
+  openDB("crowdbench", 1, {
+    upgrade(db) {
+      db.createObjectStore("entries", { keyPath: "id" });
+    },
+  });
+function csv(text: string) {
+  const [head, ...rows] = text.trim().split(/\r?\n/);
+  const keys = head.replaceAll('"', "").split(",");
+  if (!keys.includes("time_ms") || !keys.includes("throttle_pct"))
+    throw Error("Choose a BetaBench CSV with time_ms and throttle_pct.");
+  return {
+    samples: rows.map((line) => {
+      const values = line.replaceAll('"', "").split(",");
+      const field = (name: string) => values[keys.indexOf(name)]?.trim();
+      const num = (name: string) =>
+        field(name) ? Number(field(name)) : undefined;
+      const array = (name: string) => field(name)?.split(";").map(Number);
+      return {
+        t: num("time_ms"),
+        throttle: num("throttle_pct"),
+        voltage: num("voltage_V"),
+        current: num("current_A"),
+        power: num("power_W"),
+        rpm: array("rpm"),
+        escTemperature: array("esc_temperature_C"),
+        thrustG: num("thrust_g"),
+      };
+    }),
+  };
+}
+export function parse(text: string, name: string) {
+  return normalize(
+    text.trimStart().startsWith("{") ? JSON.parse(text) : csv(text),
+    name.replace(/\.(csv|json)$/i, ""),
+  );
+}
+export function normalize(run: any, name: string): Log {
+  if (
+    !Array.isArray(run?.samples) ||
+    run.samples.length < 2 ||
+    run.samples.length > 200000
+  )
+    throw Error("A run needs 2–200,000 samples.");
+  let last = 0,
+    count = 0;
+  const samples = run.samples.map((s: Sample, i: number) => {
+    if (
+      !s ||
+      !Number.isFinite(s.t) ||
+      s.t < last ||
+      !Number.isFinite(s.throttle) ||
+      s.throttle < 0 ||
+      s.throttle > 100 ||
+      [s.current, s.voltage, s.power, s.thrustG].some(
+        (v) => v != null && !Number.isFinite(v),
+      ) ||
+      [s.rpm, s.escTemperature].some(
+        (a) =>
+          a != null &&
+          (!Array.isArray(a) || a.length > 8 || !a.every(Number.isFinite)),
+      )
+    )
+      throw Error("Invalid measurement at sample " + (i + 1));
+    last = s.t;
+    count = Math.max(count, s.rpm?.length ?? 0, s.escTemperature?.length ?? 0);
+    return {
+      t: s.t,
+      throttle: s.throttle,
+      voltage: s.voltage ?? undefined,
+      current: s.current ?? undefined,
+      power:
+        s.power ??
+        (s.current != null && s.voltage != null
+          ? s.current * s.voltage
+          : undefined),
+      thrustG: s.thrustG ?? undefined,
+      rpm: s.rpm ?? undefined,
+      escTemperature: s.escTemperature ?? undefined,
+    };
+  });
+  const motors = Array.from({ length: count }, (_, i) => i).filter(
+    (i) =>
+      !Array.isArray(run.selected) ||
+      !run.selected.length ||
+      run.selected.includes(i),
+  );
+  return {
+    name: String(run.name || run.notes || name),
+    samples,
+    motors,
+    info: [
+      run.identity?.simulated ? "Simulator" : "",
+      run.profile?.name,
+      run.state,
+      run.startedAt ? new Date(run.startedAt).toLocaleString() : "",
+    ]
+      .filter(Boolean)
+      .join(" · "),
+  };
+}
+export async function browserRuns() {
+  if (!(await indexedDB.databases()).some((d) => d.name === "betabench"))
+    return [];
+  const db = await openDB("betabench", undefined, {
+    upgrade(_db, _old, _next, tx) {
+      tx.abort();
+    },
+  });
+  try {
+    return (await db.getAll("runs"))
+      .filter((r) => r.state !== "running")
+      .sort((a, b) => b.startedAt.localeCompare(a.startedAt));
+  } finally {
+    db.close();
+  }
+}
+export async function readRun(id: string) {
+  const db = await openDB("betabench", undefined, {
+    upgrade(_db, _old, _next, tx) {
+      tx.abort();
+    },
+  });
+  try {
+    const tx = db.transaction(
+      db.objectStoreNames.contains("chunks") ? ["runs", "chunks"] : ["runs"],
+      "readonly",
+    );
+    const r = await tx.objectStore("runs").get(id);
+    if (!r || r.state === "running")
+      throw Error("Run unavailable. Refresh the list.");
+    if (r.sampleCount !== undefined)
+      r.samples = (
+        await tx
+          .objectStore("chunks")
+          .getAll(IDBKeyRange.bound([id, 0], [id, Number.MAX_SAFE_INTEGER]))
+      ).flatMap((c) => c.samples);
+    return normalize(r, r.profile.name);
+  } finally {
+    db.close();
+  }
+}
+export const examples: Entry[] = ["Freestyle", "Race", "Long range"].map(
+  (name, i) => {
+    const cells = [6, 6, 4][i],
+      prop = [5, 5.1, 7][i];
+    return {
+      id: String(i),
+      name,
+      info: "Synthetic example",
+      diameter: [22, 23, 28][i],
+      height: [7, 6, 6.5][i],
+      kv: [1850, 1950, 1300][i],
+      prop,
+      pitch: [4.3, 4.8, 3.5][i],
+      cells,
+      esc: ["BLHeli_32 50A", "AM32 60A", "Bluejay 45A"][i],
+      aio: i === 2 ? "F405" : "",
+      motor: "",
+      propeller: "",
+      notes: "",
+      motors: [0],
+      samples: Array.from({ length: 561 }, (_, j) => {
+        const t = j / 20,
+          u =
+            Math.max(0, Math.min(1, (t - 1) / 12, (20 - t) / 4)) +
+            (t > 21 && t < 26 ? 0.7 * Math.sin(((t - 21) * Math.PI) / 5) : 0);
+        const f = u * (1 + 0.009 * Math.sin(j * 7 + i)),
+          voltage = cells * (4.16 - 0.45 * f),
+          current = 0.3 + [36, 45, 29][i] * f ** 2;
+        return {
+          t: t * 1000,
+          throttle: u * 100,
+          voltage,
+          current,
+          power: voltage * current,
+          thrustG: [1580, 1830, 1270][i] * f ** 1.75,
+          rpm: [f * [35000, 38000, 18000][i]],
+          escTemperature: [22 + t * (1 + i / 5)],
+        };
+      }),
+    };
+  },
+);

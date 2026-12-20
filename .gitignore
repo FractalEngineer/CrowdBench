@@ -1,0 +1,11 @@
+node_modules/
+dist/
+.firmware-worktree/
+.tools/
+test-results/
+playwright-report/
+*.tsbuildinfo
+
+.tools-*.log
+
+__pycache__/

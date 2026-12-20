@@ -1,9 +1,9 @@
-import { fields, readSetup } from "./Setup";
+import { setupFields, fields, readSetup } from "./Setup";
 import { normalize, type Entry } from "./types";
 export const repo = "https://github.com/FractalEngineer/CrowdBench";
 export function recordFor(e: Entry) {
   const setup = Object.fromEntries(
-    [...Object.keys(fields), "propUnit", "pitchUnit"].map((key) => [
+    [...Object.keys(setupFields), "propUnit", "pitchUnit"].map((key) => [
       key,
       e[key as keyof Entry],
     ]),
@@ -16,7 +16,11 @@ export function recordFor(e: Entry) {
     samples: e.samples,
   };
 }
-export function validateRecord(text: string, file: string): Entry {
+export function validateRecord(
+  text: string,
+  file: string,
+  published = false,
+): Entry {
   const e = JSON.parse(text);
   if (
     !/^[a-f0-9-]{36}$/.test(e.id) ||
@@ -25,6 +29,8 @@ export function validateRecord(text: string, file: string): Entry {
     !e.name.trim()
   )
     throw Error("Invalid run name or file ID.");
+  if (published && (typeof e.submittedBy !== "string" || !e.submittedBy.trim()))
+    throw Error("Missing GitHub issue author.");
   const allowed = new Set([
     "id",
     "name",
@@ -37,7 +43,7 @@ export function validateRecord(text: string, file: string): Entry {
   if (Object.keys(e).some((k) => !allowed.has(k)))
     throw Error("Unexpected record fields.");
   const form = new FormData();
-  for (const k of Object.keys(fields)) {
+  for (const k of Object.keys(setupFields)) {
     if (k === "linked" || k === "loadCell") {
       if (!["Yes", "No"].includes(e[k]))
         throw Error("Specify " + fields[k] + ".");
@@ -75,7 +81,13 @@ export function validateRecord(text: string, file: string): Entry {
       throw Error("Unexpected measurement fields.");
   if (log.samples.at(-1)!.t <= log.samples[0].t)
     throw Error("Invalid run duration.");
-  return { ...log, ...setup, id: "public-" + e.id, info: "Community run" };
+  return {
+    ...log,
+    ...setup,
+    submittedBy: published ? e.submittedBy : undefined,
+    id: "public-" + e.id,
+    info: "Community run",
+  };
 }
 const files = import.meta.glob("../runs/*.json", {
   eager: true,
@@ -83,5 +95,5 @@ const files = import.meta.glob("../runs/*.json", {
   import: "default",
 });
 export const community = Object.entries(files).map(([file, text]) =>
-  validateRecord(String(text), file.split("/").pop()!),
+  validateRecord(String(text), file.split("/").pop()!, true),
 );

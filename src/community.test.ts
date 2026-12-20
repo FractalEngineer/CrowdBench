@@ -10,6 +10,15 @@ test("submission drops private metadata and rejects unknown fields", () => {
   const record = recordFor({ ...examples[0], id, sourceId: "private-id" });
   const file = id + ".json";
   expect(record).not.toHaveProperty("sourceId");
+  expect(record).not.toHaveProperty("submittedBy");
+  expect(() => validateRecord(JSON.stringify(record), file, true)).toThrow();
+  expect(
+    validateRecord(
+      JSON.stringify({ ...record, submittedBy: "Pilot" }),
+      file,
+      true,
+    ).submittedBy,
+  ).toBe("Pilot");
   expect(record).not.toHaveProperty("info");
   expect(validateRecord(JSON.stringify(record), file).id).toEqual(
     "public-" + id,

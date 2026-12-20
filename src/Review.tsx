@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from "react";
 import { repo, recordFor, validateRecord } from "./community";
 import type { Entry } from "./types";
-import { stator, display, usernamePattern } from "./Setup";
+import { stator, display } from "./Setup";
 import { Download, Github } from "lucide-react";
 
 export function issueLink(entry: Entry) {
@@ -19,7 +19,6 @@ export function issueLink(entry: Entry) {
     "S";
   const body = [
     "### CrowdBench run",
-    "Submitted by: " + entry.submittedBy,
     "",
     title.slice(6) + " · " + entry.samples.length + " samples",
     "",
@@ -38,20 +37,15 @@ export function issueLink(entry: Entry) {
 
 export function Review({ entry, close }: { entry: Entry; close: () => void }) {
   const dialog = useRef<HTMLDialogElement>(null);
-  const [username, change] = useState(
-    entry.submittedBy || localStorage.getItem("crowdbench-username") || "",
-  );
   const [started, start] = useState(false);
   useEffect(() => {
     dialog.current?.showModal();
   }, []);
-  const submittedBy = username.trim().replace(/^@/, "");
-  const run = { ...entry, submittedBy };
   const filename = entry.id + ".json";
-  const body = JSON.stringify(recordFor(run));
+  const body = JSON.stringify(recordFor(entry));
   let issue = "";
   try {
-    if (usernamePattern.test(submittedBy)) validateRecord(body, filename);
+    validateRecord(body, filename);
     if (new Blob([body]).size > 25000000)
       issue = "This recording exceeds GitHub’s 25 MB attachment limit.";
     if (
@@ -80,21 +74,10 @@ export function Review({ entry, close }: { entry: Entry; close: () => void }) {
       </div>
       <strong>{entry.name}</strong> · {stator(entry)} · {entry.kv} KV ·{" "}
       {display(entry, "prop")} · {entry.samples.length} samples
-      <label className="submit-user">
-        Submitted by
-        <input
-          autoComplete="username"
-          placeholder="GitHub username"
-          value={username}
-          onChange={(e) => {
-            change(e.target.value);
-            start(false);
-          }}
-        />
-      </label>
       <p>
-        Use the GitHub username you’ll submit with. Your issue and attachment
-        will be public. Check the run name and notes for private information.
+        GitHub will credit the account you use to create the issue. Your issue
+        and file will be public. Check the run name and notes for private
+        information.
       </p>
       <details>
         <summary>Preview public JSON</summary>
@@ -106,8 +89,8 @@ export function Review({ entry, close }: { entry: Entry; close: () => void }) {
         <>
           <ol>
             <li>
-              Use the button below to download your run and open a prefilled
-              GitHub issue.
+              Submit to download your run and open a prefilled GitHub issue.
+              Sign in if prompted.
             </li>
             <li>
               Drag the downloaded <strong>CrowdBench JSON</strong> file into the
@@ -115,30 +98,28 @@ export function Review({ entry, close }: { entry: Entry; close: () => void }) {
               <strong>Create issue</strong>.
             </li>
           </ol>
-          {usernamePattern.test(submittedBy) ? (
-            <div className="actions">
-              <a
-                className="primary"
-                href={issueLink(run)}
-                target="_blank"
-                rel="noreferrer"
-                onClick={() => {
-                  download();
-                  start(true);
-                }}
-              >
-                <Github size={16} /> Download &amp; open issue ↗
-              </a>
-              {started && (
-                <button onClick={download}>
-                  <Download size={14} />
-                  Download again
-                </button>
-              )}
-            </div>
-          ) : (
-            <p>Enter your GitHub username to continue.</p>
-          )}
+
+          <div className="actions">
+            <a
+              className="primary"
+              href={issueLink(entry)}
+              target="_blank"
+              rel="noreferrer"
+              onClick={() => {
+                download();
+                start(true);
+              }}
+            >
+              <Github size={16} /> Submit via GitHub ↗
+            </a>
+            {started && (
+              <button onClick={download}>
+                <Download size={14} />
+                Download again
+              </button>
+            )}
+          </div>
+
           <p>
             A maintainer will review your run before it appears in the community
             library.

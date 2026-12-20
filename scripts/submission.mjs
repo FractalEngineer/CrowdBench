@@ -31,9 +31,13 @@ export function stage(body, issue) {
   const record = JSON.parse(body);
   if (!/^[a-f0-9]{8}-(?:[a-f0-9]{4}-){3}[a-f0-9]{12}$/.test(record.id))
     throw Error("Invalid run ID.");
-  if (record.submittedBy?.toLowerCase() !== issue.user.login.toLowerCase())
-    throw Error("Submitted by must match the issue author's GitHub username.");
-  return "runs/" + record.id + ".json";
+  const submittedBy = issue.user?.login;
+  if (typeof submittedBy !== "string" || !submittedBy.trim())
+    throw Error("Missing GitHub issue author.");
+  return {
+    file: "runs/" + record.id + ".json",
+    body: JSON.stringify({ ...record, submittedBy }),
+  };
 }
 function gh(...args) {
   return execFileSync("gh", ["api", ...args], { encoding: "utf8" }).trim();
@@ -71,14 +75,15 @@ function main() {
         env: { PATH: process.env.PATH },
       },
     );
-    const file = stage(body, event.issue);
+    const { file, body: attributed } = stage(body, event.issue);
     mkdirSync("runs", { recursive: true });
-    writeFileSync(file, body, { flag: "wx" });
+    writeFileSync(file, attributed, { flag: "wx" });
     appendFileSync(process.env.GITHUB_OUTPUT, "file=" + file + "\n");
   } else if (process.argv[2] === "publish") {
     const file = process.env.RUN_FILE;
     const bytes = readFileSync(file);
-    if (stage(bytes.toString(), event.issue) !== file)
+    const staged = stage(bytes.toString(), event.issue);
+    if (staged.file !== file || staged.body !== bytes.toString())
       throw Error("Invalid filename.");
     // Omitting a blob SHA makes GitHub refuse to overwrite an existing file.
     const request = {

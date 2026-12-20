@@ -40,15 +40,13 @@ test("allow only the approved GitHub attachment on this issue", () => {
     ).toThrow();
   }
 });
-test("attribution and path are checked", () => {
+test("attribution always comes from the GitHub issue author", () => {
   const id = crypto.randomUUID();
-  expect(stage(JSON.stringify({ id, submittedBy: "pilot" }), event.issue)).toBe(
-    "runs/" + id + ".json",
-  );
-  expect(() =>
-    stage(JSON.stringify({ id, submittedBy: "other" }), event.issue),
-  ).toThrow();
-  expect(() =>
-    stage(JSON.stringify({ id: "../file", submittedBy: "pilot" }), event.issue),
-  ).toThrow();
+  for (const submittedBy of [undefined, "SomeoneElse"]) {
+    const staged = stage(JSON.stringify({ id, submittedBy }), event.issue);
+    expect(staged.file).toBe("runs/" + id + ".json");
+    expect(JSON.parse(staged.body)).toEqual({ id, submittedBy: "Pilot" });
+  }
+  expect(() => stage(JSON.stringify({ id }), {})).toThrow();
+  expect(() => stage(JSON.stringify({ id: "../file" }), event.issue)).toThrow();
 });

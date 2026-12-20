@@ -882,11 +882,6 @@ dialog textarea {
 .combobox > input[readonly] {
   opacity: 0.65;
 }
-.submit-user {
-  display: grid;
-  gap: 5px;
-  margin-top: 14px;
-}
 dialog a.primary {
   display: inline-flex;
   align-items: center;

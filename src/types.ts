@@ -17,7 +17,6 @@ export type Log = {
   info: string;
 };
 export type Setup = {
-  submittedBy: string;
   diameter: number;
   height: number;
   kv: number;
@@ -40,7 +39,7 @@ export type Setup = {
   propeller: string;
   notes: string;
 };
-export type Entry = Log & Setup & { id: string };
+export type Entry = Log & Setup & { id: string; submittedBy?: string };
 export const library = () =>
   openDB("crowdbench", 1, {
     upgrade(db) {

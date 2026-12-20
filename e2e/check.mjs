@@ -51,8 +51,8 @@ try {
   };
   await click("Find local runs");
   await click("Use run");
+  await expect(p.locator("[name=submittedBy]")).toHaveCount(0);
   for (const [k, v] of Object.entries({
-    submittedBy: "@TestPilot",
     diameter: "8",
     height: "2",
     kv: "1900",
@@ -81,12 +81,12 @@ try {
   await expect(p.locator("tbody tr").last()).toContainText("F405");
 
   await expect(p.locator(".runs")).toContainText("0802");
-  await click("Submit for review");
+  await click("Review & submit");
   await p.locator("summary").click();
   const record = JSON.parse(await p.locator("dialog textarea").inputValue());
   expect(record.sourceId).toBeUndefined();
   expect(record.kv).toBe(1900);
-  expect(record.submittedBy).toBe("TestPilot");
+  expect(record.submittedBy).toBeUndefined();
   await p
     .context()
     .route("https://github.com/**", (route) =>
@@ -95,7 +95,9 @@ try {
   const action = p.locator("dialog a.primary");
   const url = new URL(await action.getAttribute("href"));
   expect(url.pathname).toBe("/FractalEngineer/CrowdBench/issues/new");
-  expect(url.searchParams.get("body")).toContain("Submitted by: TestPilot");
+  expect(url.searchParams.get("body")).not.toContain("Submitted by");
+  expect(url.searchParams.get("title")).toContain("0802");
+  expect(url.searchParams.get("body")).toContain("2 samples");
   expect(url.searchParams.get("body")).not.toContain("first pass");
   const [file, issue] = await Promise.all([
     p.waitForEvent("download"),
@@ -106,10 +108,7 @@ try {
   const { readFile } = await import("node:fs/promises");
   expect(JSON.parse(await readFile(await file.path(), "utf8"))).toEqual(record);
   await issue.close();
-  await p.locator("dialog input").fill("");
-  await expect(action).toHaveCount(0);
-  await p.locator("dialog input").fill("OldPilot");
-  await expect(action).toBeVisible();
+  await expect(p.locator("dialog input")).toHaveCount(0);
   await click("Close");
   await click("Import runs");
   await click("Find local runs");

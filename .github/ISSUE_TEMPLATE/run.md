@@ -5,9 +5,7 @@ title: "[Run] "
 labels: run submission
 ---
 
-<!-- Open your saved run at https://fractalengineer.github.io/CrowdBench/ and choose Submit for review to prepare the public JSON. -->
-
-Submitted by:
+<!-- Open your saved run at https://fractalengineer.github.io/CrowdBench/ and choose Review & submit to prepare the public JSON. -->
 
 I recorded this completed hardware test and agree to publish the attached data.
 

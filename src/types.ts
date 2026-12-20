@@ -17,6 +17,7 @@ export type Log = {
   info: string;
 };
 export type Setup = {
+  submittedBy: string;
   diameter: number;
   height: number;
   kv: number;
@@ -233,6 +234,7 @@ export const examples: Entry[] = ["Freestyle", "Race", "Long range"].map(
       id: String(i),
       name,
       info: "Synthetic example",
+      submittedBy: "example",
       diameter: [22, 23, 28][i],
       height: [7, 6, 6.5][i],
       kv: [1850, 1950, 1300][i],

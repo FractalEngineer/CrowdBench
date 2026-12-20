@@ -213,6 +213,7 @@ export default function App() {
     if (!entry.name || !entry.esc) throw Error("Enter a run name and ESC.");
     const db = await library();
     await db.put("entries", entry);
+    localStorage.setItem("crowdbench-username", entry.submittedBy);
     db.close();
     setEntries([entry, ...entries.filter((e) => e.id !== entry.id)]);
     if (!draft.id) {

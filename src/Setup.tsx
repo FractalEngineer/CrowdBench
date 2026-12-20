@@ -44,7 +44,9 @@ export function suggestions(
     .sort((a, b) => a.localeCompare(b, undefined, { numeric: true }))
     .map((id) => ({ id, label: id }));
 }
+export const usernamePattern = /^[a-z0-9](?:[a-z0-9-]{0,37}[a-z0-9])?$/i;
 export const fields = {
+  submittedBy: "Submitted by",
   diameter: "Stator diameter (mm)",
   height: "Stator height (mm)",
   kv: "KV",
@@ -71,7 +73,7 @@ const groups = {
   Propeller: ["prop", "pitch", "propBrand", "propeller"],
   ESC: ["escBrand", "esc", "escFirmware"],
   FC: ["fcBrand", "fc", "fcFirmware"],
-  Test: ["linked", "cells", "loadCell", "notes"],
+  Test: ["submittedBy", "linked", "cells", "loadCell", "notes"],
 } as const;
 const optional = ["motor", "propeller", "notes"];
 const numeric = ["diameter", "height", "kv", "prop", "pitch", "cells"];
@@ -107,6 +109,9 @@ export function readSetup(form: FormData, entries: Entry[] = []) {
   ) as Values;
   for (const k of ["linked", "loadCell"] as const)
     values[k] = form.has(k) ? "Yes" : "No";
+  values.submittedBy = values.submittedBy.replace(/^@/, "");
+  if (!usernamePattern.test(values.submittedBy))
+    throw Error("Enter a GitHub username in Submitted by.");
   for (const k of Object.keys(fields) as Field[]) {
     if (
       numeric.includes(k) &&
@@ -147,7 +152,11 @@ export function SetupFields({
   draft: Log & Partial<Entry>;
   entries: Entry[];
 }) {
-  const [v, set] = useState(() => setupValues(draft));
+  const [v, set] = useState(() => ({
+    ...setupValues(draft),
+    submittedBy:
+      draft.submittedBy || localStorage.getItem("crowdbench-username") || "",
+  }));
   const linked = v.linked === "Yes";
   function update(k: keyof Setup, value: string) {
     set({ ...v, [k]: value });
@@ -191,7 +200,13 @@ export function SetupFields({
         decimal={numeric.includes(k)}
         options={options}
         fixed={k === "cells"}
-        placeholder={k === "cells" ? "Select pack" : undefined}
+        placeholder={
+          k === "submittedBy"
+            ? "GitHub username"
+            : k === "cells"
+              ? "Select pack"
+              : undefined
+        }
         format={(s) => format(k, s)}
       />
     );
@@ -249,6 +264,7 @@ export function SetupFields({
             onChange={rename}
           />
         </div>
+        {field("submittedBy")}
         {!draft.id && entries.length > 0 && (
           <div className="reuse">
             <span>Reuse setup</span>
@@ -273,7 +289,11 @@ export function SetupFields({
                 const source = entries.find((e) => e.id === id);
                 if (source) {
                   reuse(id);
-                  set({ ...setupValues(source), notes: v.notes });
+                  set({
+                    ...setupValues(source),
+                    submittedBy: v.submittedBy,
+                    notes: v.notes,
+                  });
                 }
               }}
             />
@@ -287,7 +307,9 @@ export function SetupFields({
             {group === "FC" && field("linked")}
           </div>
           <div className="setup-grid">
-            {keys.filter((k) => k !== "linked").map(field)}
+            {keys
+              .filter((k) => k !== "linked" && k !== "submittedBy")
+              .map(field)}
           </div>
         </section>
       ))}

@@ -1,0 +1,46 @@
+name: Publish reviewed run
+on:
+  issue_comment:
+    types: [created]
+permissions: {}
+jobs:
+  approve:
+    if: >-
+      !github.event.issue.pull_request &&
+      github.event.issue.state == 'open' &&
+      startsWith(github.event.comment.body, '/publish ') &&
+      contains(fromJSON('["OWNER","MEMBER","COLLABORATOR"]'), github.event.comment.author_association)
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    outputs:
+      revision: ${{ steps.publish.outputs.revision }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - id: prepare
+        run: node scripts/submission.mjs prepare
+        env:
+          GH_TOKEN: ${{ github.token }}
+      - run: npm ci
+      - run: npm test
+      - run: npm run build
+      - id: publish
+        run: node scripts/submission.mjs publish
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RUN_FILE: ${{ steps.prepare.outputs.file }}
+  deploy:
+    needs: approve
+    permissions:
+      contents: read
+      pages: write
+      id-token: write
+    uses: ./.github/workflows/pages.yml
+    with:
+      revision: ${{ needs.approve.outputs.revision }}

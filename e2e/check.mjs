@@ -52,6 +52,7 @@ try {
   await click("Find local runs");
   await click("Use run");
   for (const [k, v] of Object.entries({
+    submittedBy: "@TestPilot",
     diameter: "8",
     height: "2",
     kv: "1900",
@@ -85,6 +86,30 @@ try {
   const record = JSON.parse(await p.locator("dialog textarea").inputValue());
   expect(record.sourceId).toBeUndefined();
   expect(record.kv).toBe(1900);
+  expect(record.submittedBy).toBe("TestPilot");
+  await p
+    .context()
+    .route("https://github.com/**", (route) =>
+      route.fulfill({ status: 200, body: "Mock issue form" }),
+    );
+  const action = p.locator("dialog a.primary");
+  const url = new URL(await action.getAttribute("href"));
+  expect(url.pathname).toBe("/FractalEngineer/CrowdBench/issues/new");
+  expect(url.searchParams.get("body")).toContain("Submitted by: TestPilot");
+  expect(url.searchParams.get("body")).not.toContain("first pass");
+  const [file, issue] = await Promise.all([
+    p.waitForEvent("download"),
+    p.waitForEvent("popup"),
+    action.click(),
+  ]);
+  expect(file.suggestedFilename()).toBe("CrowdBench-" + record.id + ".json");
+  const { readFile } = await import("node:fs/promises");
+  expect(JSON.parse(await readFile(await file.path(), "utf8"))).toEqual(record);
+  await issue.close();
+  await p.locator("dialog input").fill("");
+  await expect(action).toHaveCount(0);
+  await p.locator("dialog input").fill("OldPilot");
+  await expect(action).toBeVisible();
   await click("Close");
   await click("Import runs");
   await click("Find local runs");
@@ -129,7 +154,7 @@ try {
 
   await click("Filters");
   const filters = p.locator(".filters");
-  await expect(filters.locator("select")).toHaveCount(18);
+  await expect(filters.locator("select")).toHaveCount(19);
   await filters
     .getByLabel("Prop diameter")
     .selectOption({ label: "5.0in / 127.0mm" });

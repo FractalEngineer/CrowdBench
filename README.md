@@ -12,10 +12,19 @@ The example traces are synthetic. CrowdBench stores copies of measurement channe
 
 Each import adds searchable suggestions to the setup editor. The BetaBench history picker marks earlier imports by run ID, falling back to exact trace comparison for older records and CSV files.
 
-1. Choose **Submit for review** in a saved row. Review the public JSON, especially the run name and notes. A pull request is public from creation. Only submit completed hardware tests you can publish.
-2. Copy the JSON and choose **Open GitHub**. Paste the JSON into the new file editor. Choose **Commit changes**, create a new branch or fork, and open a pull request to main. If the editor cannot handle the trace size, save the preview as `runs/<id>.json` in a local fork and open a pull request from that branch.
-3. GitHub requests the repository maintainer through CODEOWNERS. CI validates submitted records. Maintainers check trace quality, duplicates, privacy and hardware naming before merge. Review is procedural. CODEOWNERS alone does not block direct pushes or enforce approval.
-4. The next Pages build includes merged records in the library as read-only community rows and setup suggestions. The original local copy stays editable. The prototype bundles all merged records, so page size grows with the dataset.
+1. Choose **Submit for review** on your saved run. Enter your GitHub username under **Submitted by**. Check your name, notes and attachment for private information. Issues and uploaded files are public before review.
+2. Choose **Download & open issue**. Sign in to GitHub if needed. Drag the downloaded CrowdBench JSON file into the issue description, wait for the upload to finish and choose **Create issue**. Only submit completed hardware tests you have the right to publish.
+3. Follow the issue for review feedback. Approved tests appear as community rows in the library and populate the setup suggestions. Your local copy remains editable.
+
+## Maintainer review
+
+Open the attached JSON in CrowdBench, inspect the setup and trace, and check for duplicates, personal information and consistent hardware naming. Ask for a corrected attachment in the original issue description if needed. To approve, copy the attachment link and post a comment containing only the following command with the actual link.
+
+```text
+/publish https://github.com/user-attachments/files/12345678/CrowdBench-example.json
+```
+
+Only maintainers with write access can approve. The workflow checks the attachment URL against the issue description, matches the submitted username to the issue author and runs the validation suite and build. On success it adds a new record to main with a closing reference to the issue and deploys the updated library. It cannot replace an existing record. Check [publication runs](https://github.com/FractalEngineer/CrowdBench/actions/workflows/review.yml) for errors.
 
 ## Development
 

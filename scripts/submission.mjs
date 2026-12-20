@@ -1,3 +1,5 @@
+import { createHash } from "node:crypto";
+import { gunzipSync } from "node:zlib";
 import {
   readFileSync,
   writeFileSync,
@@ -16,6 +18,9 @@ export function approval(event, permission) {
     !["admin", "write", "maintain"].includes(permission)
   )
     throw Error("Only maintainers can approve an open issue.");
+
+  const inline = comment.body.trim().match(/^\/publish ([a-f0-9]{64})$/);
+  if (inline) return inline[1];
   const match = comment.body
     .trim()
     .match(
@@ -26,6 +31,36 @@ export function approval(event, permission) {
       "Use /publish followed by the exact GitHub JSON attachment link from the issue.",
     );
   return match[1];
+}
+
+export function checkedBody(issue, approved, attachment) {
+  const links = [
+    ...issue.body.matchAll(
+      /https:\/\/fractalengineer\.github\.io\/CrowdBench\/#review=([a-zA-Z0-9_-]+)/g,
+    ),
+  ];
+  const checksum = issue.body.match(
+    /<!-- CrowdBench SHA256 ([a-f0-9]{64}) -->/,
+  )?.[1];
+  const inline = /^[a-f0-9]{64}$/.test(approved);
+  if (
+    inline &&
+    (links.length !== 1 || links[0][1].length > 3500 || approved !== checksum)
+  )
+    throw Error("Expected the exact approved recording link.");
+  const text = inline
+    ? gunzipSync(Buffer.from(links[0][1], "base64url"), {
+        maxOutputLength: 8000000,
+      }).toString("utf8")
+    : attachment;
+  if (
+    !text ||
+    (!inline && links.length) ||
+    (!checksum && issue.body.includes("CrowdBench SHA256")) ||
+    (checksum && createHash("sha256").update(text).digest("hex") !== checksum)
+  )
+    throw Error("The run does not match the original submission.");
+  return text;
 }
 export function stage(body, issue) {
   const record = JSON.parse(body);
@@ -52,30 +87,35 @@ function main() {
       ".permission",
     );
     const url = approval(event, permission);
-    const body = execFileSync(
-      "curl",
-      [
-        "--fail",
-        "--silent",
-        "--show-error",
-        "--location",
-        "--max-redirs",
-        "3",
-        "--proto",
-        "=https",
-        "--max-filesize",
-        "25000000",
-        "--max-time",
-        "60",
-        url,
-      ],
-      {
-        encoding: "utf8",
-        maxBuffer: 25000000,
-        env: { PATH: process.env.PATH },
-      },
+    const attachment = !url.startsWith("https://")
+      ? undefined
+      : execFileSync(
+          "curl",
+          [
+            "--fail",
+            "--silent",
+            "--show-error",
+            "--location",
+            "--max-redirs",
+            "3",
+            "--proto",
+            "=https",
+            "--max-filesize",
+            "25000000",
+            "--max-time",
+            "60",
+            url,
+          ],
+          {
+            encoding: "utf8",
+            maxBuffer: 25000000,
+            env: { PATH: process.env.PATH },
+          },
+        );
+    const { file, body: attributed } = stage(
+      checkedBody(event.issue, url, attachment),
+      event.issue,
     );
-    const { file, body: attributed } = stage(body, event.issue);
     mkdirSync("runs", { recursive: true });
     writeFileSync(file, attributed, { flag: "wx" });
     appendFileSync(process.env.GITHUB_OUTPUT, "file=" + file + "\n");

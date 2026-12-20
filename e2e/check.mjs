@@ -60,6 +60,7 @@ try {
     pitch: "4.1",
     esc: "AM32",
     motorBrand: "Xing",
+    motor: "Micro",
     propBrand: "Gemfan",
     escBrand: "SpeedyBee",
     escFirmware: "Bluejay",
@@ -99,6 +100,27 @@ try {
   expect(url.searchParams.get("title")).toContain("0802");
   expect(url.searchParams.get("body")).toContain("2 samples");
   expect(url.searchParams.get("body")).not.toContain("first pass");
+
+  expect(url.searchParams.get("title")).toMatch(/^Xing Micro · 0802/);
+  const fragment = url.searchParams
+    .get("body")
+    .split("#review=")[1]
+    .split(")")[0];
+  const review = await browser.newPage();
+  await review.goto(p.url().split("#")[0] + "#review=" + fragment);
+  await expect(
+    review.getByRole("heading", { name: /Xing Micro/ }),
+  ).toBeVisible();
+  await expect(review.getByLabel("Approval command")).toHaveValue(
+    /^\/publish [a-f0-9]{64}$/,
+  );
+  expect(JSON.parse(await review.locator("textarea").inputValue())).toEqual(
+    record,
+  );
+  await review.close();
+  const [inline] = await Promise.all([p.waitForEvent("popup"), action.click()]);
+  await inline.close();
+  await click("Use a file instead");
   const [file, issue] = await Promise.all([
     p.waitForEvent("download"),
     p.waitForEvent("popup"),

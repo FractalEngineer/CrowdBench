@@ -1,11 +1,11 @@
 ---
 name: Submit a CrowdBench run
 about: Share one recorded hardware test for maintainer review
-title: "[Run] "
+title: ""
 labels: run submission
 ---
 
-<!-- Open your saved run at https://fractalengineer.github.io/CrowdBench/ and choose Review & submit to prepare the public JSON. -->
+<!-- Open your saved run at https://fractalengineer.github.io/CrowdBench/ and choose Review & submit to prepare a prefilled issue. Start the title with the motor brand and model. -->
 
 I recorded this completed hardware test and agree to publish the attached data.
 

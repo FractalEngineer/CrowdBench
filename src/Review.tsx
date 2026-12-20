@@ -1,42 +1,16 @@
 import { useEffect, useRef, useState } from "react";
-import { repo, recordFor, validateRecord } from "./community";
+import { recordFor, validateRecord } from "./community";
 import type { Entry } from "./types";
 import { stator, display } from "./Setup";
 import { Download, Github } from "lucide-react";
 
-export function issueLink(entry: Entry) {
-  const title =
-    "[Run] " +
-    stator(entry) +
-    " · " +
-    entry.kv +
-    " KV · " +
-    display(entry, "prop") +
-    " × " +
-    display(entry, "pitch") +
-    " · " +
-    entry.cells +
-    "S";
-  const body = [
-    "### CrowdBench run",
-    "",
-    title.slice(6) + " · " + entry.samples.length + " samples",
-    "",
-    "I recorded this completed hardware test and agree to publish the attached data.",
-    "",
-    "### Run file",
-    "<!-- Drag the downloaded CrowdBench JSON file here. Wait for the upload to finish before creating the issue. -->",
-    "",
-  ].join("\n");
-  return (
-    repo +
-    "/issues/new?" +
-    new URLSearchParams({ title, body, labels: "run submission" })
-  );
-}
-
+import { issueDraft } from "./issue";
 export function Review({ entry, close }: { entry: Entry; close: () => void }) {
   const dialog = useRef<HTMLDialogElement>(null);
+  const [draft, set] = useState<Awaited<ReturnType<typeof issueDraft>>>();
+  const [failure, fail] = useState("");
+  const [fallback, attach] = useState(false);
+  const inline = draft?.inline && !fallback;
   const [started, start] = useState(false);
   useEffect(() => {
     dialog.current?.showModal();
@@ -57,6 +31,20 @@ export function Review({ entry, close }: { entry: Entry; close: () => void }) {
   } catch (e) {
     issue = (e as Error).message;
   }
+  useEffect(() => {
+    let live = true;
+    if (!issue)
+      issueDraft(entry, body)
+        .then((d) => {
+          if (live) set(d);
+        })
+        .catch((e) => {
+          if (live) fail(e.message);
+        });
+    return () => {
+      live = false;
+    };
+  }, [entry, body, issue]);
   function download() {
     const a = document.createElement("a");
     a.href = URL.createObjectURL(
@@ -72,47 +60,77 @@ export function Review({ entry, close }: { entry: Entry; close: () => void }) {
         <h2>Submit for review</h2>
         <button onClick={close}>Close</button>
       </div>
-      <strong>{entry.name}</strong> · {stator(entry)} · {entry.kv} KV ·{" "}
-      {display(entry, "prop")} · {entry.samples.length} samples
+      <strong>
+        {entry.motorBrand} {entry.motor}
+      </strong>{" "}
+      · {stator(entry)} · {entry.kv} KV · {display(entry, "prop")} ·{" "}
+      {entry.samples.length} samples
       <p>
         GitHub will credit the account you use to create the issue. Your issue
-        and file will be public. Check the run name and notes for private
+        and data will be public. Check the run name and notes for private
         information.
       </p>
       <details>
         <summary>Preview public JSON</summary>
         <textarea aria-label="Public JSON" readOnly rows={6} value={body} />
       </details>
-      {issue ? (
-        <p role="alert">{issue}</p>
+      {issue || failure ? (
+        <p role="alert">{issue || failure}</p>
+      ) : !draft ? (
+        <p>Preparing run…</p>
       ) : (
         <>
-          <ol>
-            <li>
-              Submit to download your run and open a prefilled GitHub issue.
-              Sign in if prompted.
-            </li>
-            <li>
-              Drag the downloaded <strong>CrowdBench JSON</strong> file into the
-              issue. Wait for the upload to finish, then choose{" "}
-              <strong>Create issue</strong>.
-            </li>
-          </ol>
+          {inline ? (
+            <p>
+              The full recording is included in the issue link and may appear in
+              your browser history. Sign in if prompted, then choose{" "}
+              <strong>Create issue</strong>. No attachment is needed.
+            </p>
+          ) : (
+            <>
+              <p>
+                {!fallback && "This run is too large for the issue link. "}{" "}
+                CrowdBench will check that the attached file matches your
+                recording before publication.
+              </p>
+              <ol>
+                <li>
+                  Submit to download your run and open a prefilled GitHub issue.
+                  Sign in if prompted.
+                </li>
+                <li>
+                  Drag the downloaded <strong>CrowdBench JSON</strong> file into
+                  the issue. Wait for the upload to finish, then choose{" "}
+                  <strong>Create issue</strong>.
+                </li>
+              </ol>
+            </>
+          )}
 
           <div className="actions">
             <a
               className="primary"
-              href={issueLink(entry)}
+              href={inline ? draft.url : draft.attachment}
               target="_blank"
               rel="noreferrer"
               onClick={() => {
-                download();
+                if (!inline) download();
                 start(true);
               }}
             >
               <Github size={16} /> Submit via GitHub ↗
             </a>
-            {started && (
+            {inline && (
+              <button
+                onClick={() => {
+                  attach(true);
+                  start(false);
+                }}
+              >
+                Use a file instead
+              </button>
+            )}
+            {!inline && started && (
               <button onClick={download}>
                 <Download size={14} />
                 Download again

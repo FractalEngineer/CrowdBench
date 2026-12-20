@@ -32,7 +32,7 @@ export type Setup = {
   fc: string;
   fcFirmware: string;
   linked: "Yes" | "No";
-  loadCell: "Yes" | "No";
+  loadCell: string;
   propUnit: "in" | "mm";
   pitchUnit: "in" | "mm";
   motor: string;
@@ -242,11 +242,11 @@ export const examples: Entry[] = ["Freestyle", "Race", "Long range"].map(
       cells,
       esc: ["BLHeli_32 50A", "AM32 60A", "Bluejay 45A"][i],
       linked: i === 2 ? ("Yes" as const) : ("No" as const),
-      loadCell: "Yes" as const,
+      loadCell: "HX711",
       motorBrand: ["T-Motor", "iFlight", "EMAX"][i],
       propBrand: ["Gemfan", "HQProp", "Gemfan"][i],
       escBrand: "SpeedyBee",
-      escFirmware: ["BLHeli_32", "AM32", "Bluejay"][i],
+      escFirmware: 'AM32 "2.22"',
       fcBrand: "SpeedyBee",
       fc: i === 2 ? "Bluejay 45A" : "F405",
       fcFirmware: "Betaflight 4.5",

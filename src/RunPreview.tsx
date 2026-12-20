@@ -1,7 +1,7 @@
 import { useEffect, useState } from "react";
 import { unpack } from "./issue";
 import { validateRecord } from "./community";
-import { display, setupFields, stator } from "./Setup";
+import { display, format, setupFields, stator } from "./Setup";
 import {
   MeasurementsChart,
   MetricSelector,
@@ -56,7 +56,7 @@ export function RunPreview({ payload }: { payload: string }) {
                 <div className="section-heading">
                   <h2>
                     {entry.motorBrand} {entry.motor} · {stator(entry)} ·{" "}
-                    {entry.kv} KV
+                    {format("kv", String(entry.kv))} KV
                   </h2>
                   <span>Awaiting review</span>
                 </div>

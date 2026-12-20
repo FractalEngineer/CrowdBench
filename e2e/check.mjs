@@ -22,6 +22,58 @@ try {
     p.getByRole("button", { name, exact: true }).first().click();
   await p.locator(".recharts-line-curve").first().waitFor();
   await checkDefaults();
+  await expect(p.locator(".runs thead")).toContainText("Stator ⌀ (mm)");
+  await expect(p.locator(".runs thead")).toContainText("Stator H");
+  await expect(
+    p.locator(".runs thead th").filter({ hasText: /^Stator$/ }),
+  ).toHaveCount(0);
+  await expect(p.locator(".runs tbody")).toContainText("HX711");
+  await expect(p.locator(".runs tbody")).toContainText('AM32 "2.22"');
+  await expect(p.locator(".runs tbody")).toContainText("25,000");
+  await expect(p.locator(".runs tbody")).toContainText("toasty enamel smell");
+  await click("Fields");
+  const fieldMenu = p.locator("#run-fields");
+  await expect(
+    fieldMenu.getByLabel("Show Peak thrust (g) field"),
+  ).toBeChecked();
+  await fieldMenu.getByLabel("Show Peak thrust (g) field").uncheck();
+  await expect(p.locator(".runs thead")).not.toContainText("Peak thrust (g)");
+  await fieldMenu
+    .getByRole("button", { name: "Show all", exact: true })
+    .click();
+  await expect(p.locator(".runs thead")).toContainText("Peak thrust (g)");
+  await click("Fields");
+  const comparison = p.locator(".comparison-panel");
+  const comparisonBox = await comparison.boundingBox();
+  expect(comparisonBox).not.toBeNull();
+  const comparisonHeight = comparisonBox.height;
+  await p.getByLabel("Show Power", { exact: true }).uncheck();
+  await expect
+    .poll(async () =>
+      Math.abs((await comparison.boundingBox()).height - comparisonHeight),
+    )
+    .toBeLessThan(0.5);
+  await p.getByLabel("Show Power", { exact: true }).check();
+  const separator = p.getByRole("separator", {
+    name: "Resize run comparison and test runs",
+  });
+  const separatorBox = await separator.boundingBox();
+  expect(separatorBox).not.toBeNull();
+  const separatorX = separatorBox.x + separatorBox.width / 2;
+  const separatorY = separatorBox.y + separatorBox.height / 2;
+  await p.mouse.move(separatorX, separatorY);
+  await p.mouse.down();
+  await p.mouse.move(separatorX, separatorY + 32, { steps: 4 });
+  await p.mouse.up();
+  await expect
+    .poll(async () => (await comparison.boundingBox()).height)
+    .toBeGreaterThan(comparisonHeight + 20);
+  await separator.dblclick();
+  await expect
+    .poll(async () =>
+      Math.abs((await comparison.boundingBox()).height - comparisonHeight),
+    )
+    .toBeLessThan(0.5);
   const companion = p.locator(".companion-link");
   await expect(companion).toHaveAttribute(
     "href",
@@ -102,12 +154,12 @@ try {
     fcBrand: "iFlight",
     fc: "F405",
     fcFirmware: "Betaflight",
+    loadCell: "HX711",
     notes: "first pass",
   }))
     await p.locator("[name=" + k + "]").fill(v);
 
   await choose("Test voltage", "12S");
-  await p.locator("[name=loadCell]").check();
   await choose("Prop diameter unit", "mm");
   await expect(p.locator("[name=prop]")).toHaveValue("127.0");
   await p.screenshot({ path: "test-results/setup.png", fullPage: true });
@@ -208,7 +260,7 @@ try {
   await p.locator("[name=linked]").uncheck();
   await expect(p.locator("[name=fc]")).toHaveValue("F405");
   await p.locator("[name=linked]").check();
-  await p.locator("[name=loadCell]").uncheck();
+  await p.locator("[name=loadCell]").fill("HX711");
   await choose("Prop diameter unit", "in");
   for (const [k, v] of Object.entries({
     diameter: "20",
@@ -225,7 +277,7 @@ try {
   await click("KV");
   await expect(
     p.locator(".runs tbody tr:has(.unpublished)").first(),
-  ).toContainText("1900");
+  ).toContainText("1,900");
   await expect(p.locator(".recharts-line-curve")).toHaveCount(4);
 
   await click("Filters");
@@ -241,8 +293,8 @@ try {
     .selectOption("Yes");
   await expect(p.locator(".runs tbody tr")).toHaveCount(1);
   await expect(p.locator(".runs tbody tr")).toContainText("Bluejay");
-  await filters.getByLabel("Load cell").selectOption("Yes");
-  await expect(p.locator(".runs tbody tr")).toHaveCount(0);
+  await filters.getByLabel("Load cell").selectOption("HX711");
+  await expect(p.locator(".runs tbody tr")).toHaveCount(1);
   await click("Clear filters");
   await filters.getByLabel("Status").selectOption("Unpublished");
   await filters.getByLabel("Notes").fill("PASS");
@@ -305,6 +357,11 @@ try {
     await expect(p.locator("button.published")).toHaveCount(0);
     await click("Filters");
   }
+  await p.setViewportSize({ width: 3840, height: 1600 });
+  await p.waitForTimeout(300);
+  const wideContent = await p.locator(".content").boundingBox();
+  expect(wideContent).not.toBeNull();
+  expect(wideContent.width).toBeGreaterThan(2500);
   await p.setViewportSize({ width: 390, height: 844 });
   await p.waitForTimeout(400);
   await p.screenshot({ path: "test-results/mobile.png", fullPage: true });

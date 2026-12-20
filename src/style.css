@@ -289,7 +289,7 @@ main {
 }
 .content {
   padding: 20px 24px;
-  max-width: 1600px;
+  max-width: 3200px;
   margin: auto;
   display: grid;
   gap: 18px;
@@ -1006,4 +1006,222 @@ dialog summary {
 }
 dialog strong {
   overflow-wrap: anywhere;
+}
+
+.workspace {
+  --comparison-height: 464px;
+  --split-handle: 16px;
+  display: grid;
+  grid-template-rows: var(--comparison-height) var(--split-handle) minmax(
+      0,
+      1fr
+    );
+  height: calc(100dvh - 106px);
+  min-height: 680px;
+  min-width: 0;
+}
+.comparison-panel,
+.runs-panel {
+  min-height: 0;
+  min-width: 0;
+}
+.comparison-panel {
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+}
+.comparison-panel > .section-heading,
+.comparison-panel > .metric-selector,
+.comparison-panel > .legend {
+  flex-shrink: 0;
+}
+.comparison-panel > .chart {
+  flex: 1 1 0;
+  height: auto;
+  min-height: 120px;
+}
+.comparison-message {
+  flex: 1;
+  display: grid;
+  place-items: center;
+  margin: 0;
+  padding: 24px;
+  text-align: center;
+}
+.pane-resizer {
+  position: relative;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  min-height: var(--split-handle);
+  padding: 0;
+  border: 0;
+  border-radius: 3px;
+  background: transparent;
+  color: var(--muted);
+  cursor: row-resize;
+  touch-action: none;
+  user-select: none;
+}
+.pane-resizer::before {
+  content: "";
+  position: absolute;
+  left: 0;
+  right: 0;
+  top: 50%;
+  border-top: 1px solid var(--border);
+}
+.pane-resizer svg {
+  position: relative;
+  box-sizing: content-box;
+  padding: 1px 9px;
+  border: 1px solid var(--border);
+  border-radius: 3px;
+  background: var(--background);
+}
+.pane-resizer:hover,
+.pane-resizer:focus-visible {
+  color: var(--accent);
+}
+.pane-resizer:hover::before,
+.pane-resizer:focus-visible::before {
+  border-color: var(--accent);
+}
+.pane-resizer:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 1px;
+}
+body.resizing-rows {
+  cursor: row-resize;
+  user-select: none;
+}
+.runs-panel {
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+}
+.runs-panel > .section-heading {
+  flex-shrink: 0;
+}
+.runs-heading {
+  align-items: flex-start;
+}
+.table-tools {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 8px;
+  flex: 1;
+  min-width: 0;
+  flex-wrap: wrap;
+}
+.table-tools > input {
+  width: 220px;
+  margin-left: 0;
+}
+.field-picker {
+  position: relative;
+}
+.field-menu {
+  flex: 0 1 auto;
+  align-self: stretch;
+  width: 100%;
+  max-height: 70%;
+  min-height: 0;
+  overflow: auto;
+  margin-bottom: 12px;
+  padding: 12px;
+  border: 1px solid var(--border);
+  border-radius: 3px;
+  background: var(--input);
+}
+.field-menu-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  margin-bottom: 10px;
+}
+.field-menu-head button {
+  padding: 3px 7px;
+  font-size: 12px;
+}
+.field-menu-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(130px, 1fr));
+  gap: 6px 14px;
+}
+.field-option {
+  display: flex;
+  align-items: flex-start;
+  gap: 7px;
+  min-width: 0;
+  font-size: 12px;
+  cursor: pointer;
+}
+.field-option span {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.field-option input {
+  width: 16px;
+  margin-left: 0;
+  padding: 0;
+  font-size: inherit;
+}
+.runs-panel > .filters {
+  flex: 0 1 auto;
+  max-height: 45%;
+  overflow: auto;
+}
+.runs-scroll {
+  flex: 1 1 0;
+  min-height: 0;
+  overflow: auto;
+}
+.runs thead th {
+  position: sticky;
+  top: 0;
+  z-index: 1;
+  background: var(--surface);
+}
+@media (max-width: 680px) {
+  .workspace {
+    display: flex;
+    flex-direction: column;
+    gap: 10px;
+    height: auto;
+    min-height: 0;
+  }
+  .comparison-panel {
+    height: 440px;
+  }
+  .pane-resizer {
+    display: none;
+  }
+  .runs-panel {
+    overflow: visible;
+  }
+  .runs-heading {
+    align-items: stretch;
+  }
+  .table-tools {
+    flex-basis: 100%;
+    justify-content: flex-start;
+  }
+  .table-tools > input {
+    width: 100%;
+  }
+  .field-menu {
+    flex: none;
+    max-height: 360px;
+  }
+  .runs-panel > .filters {
+    max-height: none;
+    overflow: visible;
+  }
+  .runs-scroll {
+    flex: none;
+    max-height: 60vh;
+  }
 }

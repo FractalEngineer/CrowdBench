@@ -1,6 +1,6 @@
 import { repo, recordFor } from "./community";
 import type { Entry } from "./types";
-import { display, stator } from "./Setup";
+import { display, format, stator } from "./Setup";
 
 // Leave room for GitHub to encode the issue URL again as a login return_to.
 export const maxLink = 3500;
@@ -26,7 +26,7 @@ export async function issueDraft(
   const heading = [
     Array.from(motor).slice(0, 100).join(""),
     stator(entry),
-    entry.kv + " KV",
+    format("kv", String(entry.kv)) + " KV",
     display(entry, "prop") + " × " + display(entry, "pitch"),
     entry.cells + "S",
   ].join(" · ");

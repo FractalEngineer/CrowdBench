@@ -31,7 +31,10 @@ export function ComboBox({
   const [query, search] = useState<string | null>(null),
     [active, focus] = useState(-1);
   const open = query !== null && !readOnly;
-  const normalize = (s: string) => s.toLowerCase().replace(/[\s_-]/g, "");
+  const normalize = (s: string) => {
+    const text = s.toLowerCase().replace(/[\s_-]/g, "");
+    return decimal ? text.replaceAll(",", "") : text;
+  };
   const filtered = options.filter((o) =>
     normalize(o.label).includes(normalize(query ?? "")),
   );

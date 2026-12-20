@@ -1,8 +1,15 @@
 import { libraryRows, isCommunity, type LibraryRow } from "./library";
 import { community, repo } from "./community";
 import { Review } from "./Review";
-import { stator } from "./Setup";
-import { useEffect, useState, useMemo } from "react";
+import {
+  useEffect,
+  useState,
+  useMemo,
+  useRef,
+  type CSSProperties,
+  type KeyboardEvent as ReactKeyboardEvent,
+  type PointerEvent as ReactPointerEvent,
+} from "react";
 import {
   Activity,
   Upload,
@@ -21,6 +28,8 @@ import {
   Globe,
   FileUp,
   X,
+  Columns3,
+  GripHorizontal,
 } from "lucide-react";
 import {
   MeasurementsChart,
@@ -59,7 +68,6 @@ const columns = {
   source: "Source",
   status: "Status",
   name: "Run",
-  stator: "Stator",
   ...fields,
   peak: "Peak thrust (g)",
   amps: "Peak (A)",
@@ -67,6 +75,32 @@ const columns = {
 };
 type Key = keyof typeof columns;
 const keys = Object.keys(columns) as Key[];
+const COMPARISON_HEIGHT_KEY = "crowdbench-comparison-height";
+const COLUMNS_KEY = "crowdbench-visible-columns";
+const DEFAULT_COMPARISON_HEIGHT = 464;
+const MIN_COMPARISON_HEIGHT = 360;
+const MIN_RUNS_HEIGHT = 220;
+const RESIZER_HEIGHT = 16;
+function initialColumns() {
+  try {
+    const stored = JSON.parse(localStorage.getItem(COLUMNS_KEY) ?? "null");
+    if (Array.isArray(stored))
+      return keys.filter((key) => stored.includes(key));
+  } catch {
+    /* Ignore unavailable or malformed saved preferences. */
+  }
+  return [...keys];
+}
+function initialComparisonHeight() {
+  try {
+    const stored = Number(localStorage.getItem(COMPARISON_HEIGHT_KEY));
+    if (Number.isFinite(stored) && stored >= MIN_COMPARISON_HEIGHT)
+      return stored;
+  } catch {
+    /* Ignore unavailable or malformed saved preferences. */
+  }
+  return DEFAULT_COMPARISON_HEIGHT;
+}
 function peak(log: Log, key: "thrustG" | "current" | "power") {
   return log.samples
     .reduce<number | undefined>(
@@ -113,6 +147,14 @@ export default function App() {
     "power",
     "efficiency",
   ]);
+  const [visibleColumns, setVisibleColumns] = useState<Key[]>(initialColumns);
+  const [fieldMenu, setFieldMenu] = useState(false);
+  const [comparisonHeight, setComparisonHeight] = useState(
+    initialComparisonHeight,
+  );
+  const [workspaceHeight, setWorkspaceHeight] = useState(0);
+  const fieldMenuRef = useRef<HTMLDivElement>(null);
+  const workspaceRef = useRef<HTMLDivElement>(null);
   const demo = ready && !entries.length;
   const data = demo ? examples : entries;
 
@@ -120,7 +162,6 @@ export default function App() {
     () =>
       libraryRows(data, demo).map((e) => ({
         ...e,
-        stator: stator(e),
         peak: peak(e, "thrustG"),
         amps: peak(e, "current"),
         watts: peak(e, "power"),
@@ -128,6 +169,19 @@ export default function App() {
     [data, demo],
   );
   const selected = ids.flatMap((id) => rows.filter((e) => e.id === id));
+  const maxComparisonHeight = workspaceHeight
+    ? Math.max(
+        MIN_COMPARISON_HEIGHT,
+        workspaceHeight - RESIZER_HEIGHT - MIN_RUNS_HEIGHT,
+      )
+    : Math.max(MIN_COMPARISON_HEIGHT, comparisonHeight);
+  const shownComparisonHeight = Math.min(
+    Math.max(comparisonHeight, MIN_COMPARISON_HEIGHT),
+    maxComparisonHeight,
+  );
+  const workspaceStyle = {
+    "--comparison-height": `${shownComparisonHeight}px`,
+  } as CSSProperties;
   const visible = rows.filter(
     (e) =>
       matches(e, filters) &&
@@ -177,6 +231,110 @@ export default function App() {
       loaded(true);
     });
   }, []);
+  useEffect(() => {
+    if (!fieldMenu) return;
+    const close = (e: PointerEvent) => {
+      const target = e.target as Element | null;
+      if (
+        !fieldMenuRef.current?.contains(target) &&
+        !target?.closest?.("#run-fields")
+      )
+        setFieldMenu(false);
+    };
+    const key = (e: KeyboardEvent) => {
+      if (e.key === "Escape") setFieldMenu(false);
+    };
+    document.addEventListener("pointerdown", close);
+    document.addEventListener("keydown", key);
+    return () => {
+      document.removeEventListener("pointerdown", close);
+      document.removeEventListener("keydown", key);
+    };
+  }, [fieldMenu]);
+  useEffect(() => {
+    if (adding) return;
+    const node = workspaceRef.current;
+    if (!node) return;
+    const update = () =>
+      setWorkspaceHeight(Math.round(node.getBoundingClientRect().height));
+    update();
+    const observer = new ResizeObserver(update);
+    observer.observe(node);
+    return () => observer.disconnect();
+  }, [adding, ready]);
+  function setColumns(next: Key[]) {
+    const ordered = keys.filter((key) => next.includes(key));
+    setVisibleColumns(ordered);
+    try {
+      localStorage.setItem(COLUMNS_KEY, JSON.stringify(ordered));
+    } catch {
+      /* The chooser still works when storage is unavailable. */
+    }
+  }
+  function toggleColumn(key: Key) {
+    setColumns(
+      visibleColumns.includes(key)
+        ? visibleColumns.filter((item) => item !== key)
+        : [...visibleColumns, key],
+    );
+  }
+  function comparisonLimit() {
+    return workspaceHeight
+      ? Math.max(
+          MIN_COMPARISON_HEIGHT,
+          workspaceHeight - RESIZER_HEIGHT - MIN_RUNS_HEIGHT,
+        )
+      : Math.max(MIN_COMPARISON_HEIGHT, comparisonHeight);
+  }
+  function resizeComparison(value: number, persist = true) {
+    const height = Math.min(
+      comparisonLimit(),
+      Math.max(MIN_COMPARISON_HEIGHT, Math.round(value)),
+    );
+    setComparisonHeight(height);
+    if (persist)
+      try {
+        localStorage.setItem(COMPARISON_HEIGHT_KEY, String(height));
+      } catch {
+        /* The split still works when storage is unavailable. */
+      }
+  }
+  function startComparisonResize(e: ReactPointerEvent<HTMLDivElement>) {
+    if (e.pointerType === "mouse" && e.button !== 0) return;
+    e.preventDefault();
+    const startY = e.clientY;
+    const startHeight = shownComparisonHeight;
+    const limit = comparisonLimit();
+    let height = startHeight;
+    const move = (event: PointerEvent) => {
+      height = Math.min(
+        limit,
+        Math.max(MIN_COMPARISON_HEIGHT, startHeight + event.clientY - startY),
+      );
+      setComparisonHeight(Math.round(height));
+    };
+    const stop = () => {
+      window.removeEventListener("pointermove", move);
+      window.removeEventListener("pointerup", stop);
+      window.removeEventListener("pointercancel", stop);
+      document.body.classList.remove("resizing-rows");
+      resizeComparison(height);
+    };
+    document.body.classList.add("resizing-rows");
+    window.addEventListener("pointermove", move);
+    window.addEventListener("pointerup", stop);
+    window.addEventListener("pointercancel", stop);
+  }
+  function comparisonResizeKey(e: ReactKeyboardEvent<HTMLDivElement>) {
+    let next: number;
+    if (e.key === "ArrowUp") next = shownComparisonHeight - 32;
+    else if (e.key === "ArrowDown") next = shownComparisonHeight + 32;
+    else if (e.key === "Home") next = MIN_COMPARISON_HEIGHT;
+    else if (e.key === "End") next = comparisonLimit();
+    else return;
+    e.preventDefault();
+    resizeComparison(next);
+  }
   function navigate(next: boolean, item: Entry | null = null) {
     add(next);
     edit(item);
@@ -518,282 +676,361 @@ export default function App() {
                   </button>
                 </div>
               )}
-              <section className="panel">
-                <div className="section-heading">
-                  <h2>Run comparison</h2>
-                  <span>{selected.length} of 3 selected</span>
-                </div>
-                {selected.length ? (
-                  <>
-                    <MetricSelector
-                      selected={metrics}
-                      onChange={show}
-                      unit="g"
-                      showMotorTelemetry={selected.some(
-                        (e) => e.motors.length > 0,
-                      )}
-                    />
-                    {metrics.some((k) =>
-                      selected.some((e) =>
-                        e.samples.some((s) =>
-                          k === "efficiency"
-                            ? s.thrustG != null && !!s.power
-                            : k === "escTemp"
-                              ? s.escTemperature?.length
-                              : s[k] != null,
-                        ),
-                      ),
-                    ) ? (
-                      <MeasurementsChart
-                        series={selected.map((e) => ({
-                          ...e,
-                          notes: undefined,
-                          name: e.source + " · " + e.name,
-                        }))}
-                        selected={metrics}
-                        unit="g"
-                      />
-                    ) : (
-                      <p>Choose a measurement recorded in these runs.</p>
-                    )}
-                    <div className="actions legend">
-                      {selected.map((e, i) => (
-                        <button
-                          key={e.id}
-                          title="Remove from comparison"
-                          onClick={() => select(ids.filter((x) => x !== e.id))}
-                        >
-                          <svg width="25" height="8">
-                            <path
-                              d="M0 4H25"
-                              stroke="currentColor"
-                              strokeWidth="2"
-                              strokeDasharray={chartPattern(i).dash}
-                            />
-                          </svg>
-                          #{i + 1} {e.source} · {e.name}
-                          <X size={13} />
-                        </button>
-                      ))}
-                    </div>
-                  </>
-                ) : (
-                  <p>
-                    Select up to three runs below to compare their measurements.
-                  </p>
-                )}
-              </section>
-              <section className="panel">
-                <div className="section-heading">
-                  <h2>Test runs</h2>
-                  <button
-                    aria-expanded={expanded}
-                    onClick={() => expand(!expanded)}
-                  >
-                    Filters{activeCount ? " (" + activeCount + ")" : ""}
-                  </button>
-                  {(activeCount > 0 || filter) && (
+              <div
+                className="workspace"
+                ref={workspaceRef}
+                style={workspaceStyle}
+              >
+                <section className="panel comparison-panel">
+                  <div className="section-heading">
+                    <h2>Run comparison</h2>
+                    <span>{selected.length} of 3 selected</span>
+                  </div>
+                  {selected.length ? (
                     <>
-                      <small>
-                        {visible.length} of {data.length} runs
-                      </small>
-                      <button
-                        onClick={() => {
-                          change({});
-                          search("");
-                        }}
-                      >
-                        Clear filters
-                      </button>
-                    </>
-                  )}
-                  <input
-                    type="search"
-                    placeholder="Search runs or hardware"
-                    value={filter}
-                    onChange={(e) => search(e.target.value)}
-                  />
-                </div>
-                {expanded && (
-                  <FilterPanel data={rows} filters={filters} change={change} />
-                )}
-                <div className="scroll">
-                  <table className="runs">
-                    <thead>
-                      <tr>
-                        <th></th>
-                        {keys.map((k) => (
-                          <th key={k}>
-                            <button
-                              onClick={() => {
-                                reverse(sort === k ? -direction : 1);
-                                order(k);
-                              }}
-                            >
-                              {columns[k]}
-                              {sort === k ? (
-                                direction === 1 ? (
-                                  "↑"
-                                ) : (
-                                  "↓"
-                                )
-                              ) : (
-                                <ArrowUpDown size={11} />
-                              )}
-                            </button>
-                          </th>
+                      <MetricSelector
+                        selected={metrics}
+                        onChange={show}
+                        unit="g"
+                        showMotorTelemetry={selected.some(
+                          (e) => e.motors.length > 0,
+                        )}
+                      />
+                      {metrics.some((k) =>
+                        selected.some((e) =>
+                          e.samples.some((s) =>
+                            k === "efficiency"
+                              ? s.thrustG != null && !!s.power
+                              : k === "escTemp"
+                                ? s.escTemperature?.length
+                                : s[k] != null,
+                          ),
+                        ),
+                      ) ? (
+                        <MeasurementsChart
+                          series={selected.map((e) => ({
+                            ...e,
+                            notes: undefined,
+                            name: e.source + " · " + e.name,
+                          }))}
+                          selected={metrics}
+                          unit="g"
+                        />
+                      ) : (
+                        <p className="comparison-message">
+                          Choose a measurement recorded in these runs.
+                        </p>
+                      )}
+                      <div className="actions legend">
+                        {selected.map((e, i) => (
+                          <button
+                            key={e.id}
+                            title="Remove from comparison"
+                            onClick={() =>
+                              select(ids.filter((x) => x !== e.id))
+                            }
+                          >
+                            <svg width="25" height="8">
+                              <path
+                                d="M0 4H25"
+                                stroke="currentColor"
+                                strokeWidth="2"
+                                strokeDasharray={chartPattern(i).dash}
+                              />
+                            </svg>
+                            #{i + 1} {e.source} · {e.name}
+                            <X size={13} />
+                          </button>
                         ))}
-                      </tr>
-                    </thead>
-                    <tbody>
-                      {visible.map((e) => (
-                        <tr
-                          key={e.id}
-                          className={ids.includes(e.id) ? "picked" : ""}
+                      </div>
+                    </>
+                  ) : (
+                    <p className="comparison-message">
+                      Select up to three runs below to compare their
+                      measurements.
+                    </p>
+                  )}
+                </section>
+                <div
+                  className="pane-resizer"
+                  role="separator"
+                  aria-label="Resize run comparison and test runs"
+                  aria-orientation="horizontal"
+                  aria-valuemin={MIN_COMPARISON_HEIGHT}
+                  aria-valuemax={maxComparisonHeight}
+                  aria-valuenow={shownComparisonHeight}
+                  tabIndex={0}
+                  title="Drag to resize. Double-click to reset."
+                  onPointerDown={startComparisonResize}
+                  onKeyDown={comparisonResizeKey}
+                  onDoubleClick={() =>
+                    resizeComparison(DEFAULT_COMPARISON_HEIGHT)
+                  }
+                >
+                  <GripHorizontal size={12} />
+                </div>
+                <section className="panel runs-panel">
+                  <div className="section-heading runs-heading">
+                    <h2>Test runs</h2>
+                    <div className="table-tools">
+                      <div className="field-picker" ref={fieldMenuRef}>
+                        <button
+                          aria-expanded={fieldMenu}
+                          aria-controls="run-fields"
+                          onClick={() => setFieldMenu(!fieldMenu)}
                         >
-                          <td>
+                          <Columns3 size={15} />
+                          Fields
+                        </button>
+                      </div>
+                      <button
+                        aria-expanded={expanded}
+                        onClick={() => expand(!expanded)}
+                      >
+                        Filters{activeCount ? " (" + activeCount + ")" : ""}
+                      </button>
+                      {(activeCount > 0 || filter) && (
+                        <>
+                          <small>
+                            {visible.length} of {data.length} runs
+                          </small>
+                          <button
+                            onClick={() => {
+                              change({});
+                              search("");
+                            }}
+                          >
+                            Clear filters
+                          </button>
+                        </>
+                      )}
+                      <input
+                        type="search"
+                        placeholder="Search runs or hardware"
+                        value={filter}
+                        onChange={(e) => search(e.target.value)}
+                      />
+                    </div>
+                  </div>
+                  {fieldMenu && (
+                    <div
+                      className="field-menu"
+                      id="run-fields"
+                      role="group"
+                      aria-label="Visible fields"
+                    >
+                      <div className="field-menu-head">
+                        <strong>Visible fields</strong>
+                        <button type="button" onClick={() => setColumns(keys)}>
+                          Show all
+                        </button>
+                      </div>
+                      <div className="field-menu-grid">
+                        {keys.map((key) => (
+                          <label key={key} className="field-option">
                             <input
                               type="checkbox"
-                              aria-label={"Compare " + e.source + " " + e.name}
-                              checked={ids.includes(e.id)}
-                              disabled={ids.length === 3 && !ids.includes(e.id)}
-                              onChange={() =>
-                                select(
-                                  ids.includes(e.id)
-                                    ? ids.filter((x) => x !== e.id)
-                                    : [...ids, e.id],
-                                )
-                              }
+                              aria-label={`Show ${columns[key]} field`}
+                              checked={visibleColumns.includes(key)}
+                              onChange={() => toggleColumn(key)}
                             />
-                          </td>
-                          {keys.map((k) => (
-                            <td key={k}>
-                              {k === "source" ? (
-                                isCommunity(e) ? (
-                                  <a
-                                    className="origin public"
-                                    href={
-                                      repo +
-                                      "/blob/main/runs/" +
-                                      e.id.slice(7) +
-                                      ".json"
-                                    }
-                                    target="_blank"
-                                    rel="noreferrer"
-                                    title="Open the published recording on GitHub"
-                                  >
-                                    <Globe size={14} />
-                                    Community ↗
-                                  </a>
+                            <span>{columns[key]}</span>
+                          </label>
+                        ))}
+                      </div>
+                    </div>
+                  )}
+                  {expanded && (
+                    <FilterPanel
+                      data={rows}
+                      filters={filters}
+                      change={change}
+                    />
+                  )}
+                  <div className="scroll runs-scroll">
+                    <table className="runs">
+                      <thead>
+                        <tr>
+                          <th></th>
+                          {visibleColumns.map((k) => (
+                            <th key={k}>
+                              <button
+                                onClick={() => {
+                                  reverse(sort === k ? -direction : 1);
+                                  order(k);
+                                }}
+                              >
+                                {columns[k]}
+                                {sort === k ? (
+                                  direction === 1 ? (
+                                    "↑"
+                                  ) : (
+                                    "↓"
+                                  )
                                 ) : (
-                                  <span className="origin">
-                                    <HardDrive size={14} />
-                                    {e.source}
-                                  </span>
-                                )
-                              ) : k === "status" ? (
-                                demo ? (
-                                  "—"
-                                ) : isCommunity(e) ? (
-                                  <span className="public-status">
-                                    <Check size={14} />
-                                    Published
-                                  </span>
-                                ) : (
-                                  <button
-                                    className={
-                                      "publication " +
-                                      (e.publishedCopy
-                                        ? "published"
-                                        : "unpublished")
-                                    }
-                                    disabled={busy}
-                                    title={
-                                      e.publishedCopy
-                                        ? "Delete local copy only"
-                                        : "Review and submit this run"
-                                    }
-                                    aria-label={
-                                      e.publishedCopy
-                                        ? "Published · Delete local copy"
-                                        : "Unpublished · Submit for review"
-                                    }
-                                    onClick={() =>
-                                      e.publishedCopy
-                                        ? perform(() => remove(e))
-                                        : submit(e.entry)
-                                    }
-                                  >
-                                    <span className="state">{e.status}</span>
-                                    <span className="action">
-                                      {e.publishedCopy ? (
-                                        <>
-                                          <Trash2 size={13} />
-                                          Delete
-                                        </>
-                                      ) : (
-                                        <>
-                                          <Upload size={13} />
-                                          Submit
-                                        </>
-                                      )}
-                                    </span>
-                                  </button>
-                                )
-                              ) : k === "name" ? (
-                                <div className="actions" title={e.info}>
-                                  <span className="run-title" title={e.name}>
-                                    {e.name}
-                                  </span>
-                                  {e.edited && (
-                                    <small
-                                      className="marker"
-                                      title="This local setup differs from the published run"
-                                    >
-                                      Local edits
-                                    </small>
-                                  )}
-                                  {e.source === "Local" && (
-                                    <>
-                                      <button
-                                        title="Edit setup"
-                                        onClick={() => navigate(true, e.entry)}
-                                      >
-                                        <Pencil size={14} />
-                                      </button>
-                                      <button
-                                        title="Download JSON"
-                                        onClick={() => download(e.entry)}
-                                      >
-                                        <Download size={14} />
-                                      </button>
-                                      {!e.publishedCopy && (
-                                        <button
-                                          title="Delete local run"
-                                          onClick={() =>
-                                            perform(() => remove(e))
-                                          }
-                                        >
-                                          <Trash2 size={14} />
-                                        </button>
-                                      )}
-                                    </>
-                                  )}
-                                </div>
-                              ) : k in fields ? (
-                                display(e, k as keyof typeof fields)
-                              ) : (
-                                e[k] || "—"
-                              )}
-                            </td>
+                                  <ArrowUpDown size={11} />
+                                )}
+                              </button>
+                            </th>
                           ))}
                         </tr>
-                      ))}
-                    </tbody>
-                  </table>
-                </div>
-                {!visible.length && <p>No matching runs.</p>}
-              </section>
+                      </thead>
+                      <tbody>
+                        {visible.map((e) => (
+                          <tr
+                            key={e.id}
+                            className={ids.includes(e.id) ? "picked" : ""}
+                          >
+                            <td>
+                              <input
+                                type="checkbox"
+                                aria-label={
+                                  "Compare " + e.source + " " + e.name
+                                }
+                                checked={ids.includes(e.id)}
+                                disabled={
+                                  ids.length === 3 && !ids.includes(e.id)
+                                }
+                                onChange={() =>
+                                  select(
+                                    ids.includes(e.id)
+                                      ? ids.filter((x) => x !== e.id)
+                                      : [...ids, e.id],
+                                  )
+                                }
+                              />
+                            </td>
+                            {visibleColumns.map((k) => (
+                              <td key={k}>
+                                {k === "source" ? (
+                                  isCommunity(e) ? (
+                                    <a
+                                      className="origin public"
+                                      href={
+                                        repo +
+                                        "/blob/main/runs/" +
+                                        e.id.slice(7) +
+                                        ".json"
+                                      }
+                                      target="_blank"
+                                      rel="noreferrer"
+                                      title="Open the published recording on GitHub"
+                                    >
+                                      <Globe size={14} />
+                                      Community ↗
+                                    </a>
+                                  ) : (
+                                    <span className="origin">
+                                      <HardDrive size={14} />
+                                      {e.source}
+                                    </span>
+                                  )
+                                ) : k === "status" ? (
+                                  demo ? (
+                                    "—"
+                                  ) : isCommunity(e) ? (
+                                    <span className="public-status">
+                                      <Check size={14} />
+                                      Published
+                                    </span>
+                                  ) : (
+                                    <button
+                                      className={
+                                        "publication " +
+                                        (e.publishedCopy
+                                          ? "published"
+                                          : "unpublished")
+                                      }
+                                      disabled={busy}
+                                      title={
+                                        e.publishedCopy
+                                          ? "Delete local copy only"
+                                          : "Review and submit this run"
+                                      }
+                                      aria-label={
+                                        e.publishedCopy
+                                          ? "Published · Delete local copy"
+                                          : "Unpublished · Submit for review"
+                                      }
+                                      onClick={() =>
+                                        e.publishedCopy
+                                          ? perform(() => remove(e))
+                                          : submit(e.entry)
+                                      }
+                                    >
+                                      <span className="state">{e.status}</span>
+                                      <span className="action">
+                                        {e.publishedCopy ? (
+                                          <>
+                                            <Trash2 size={13} />
+                                            Delete
+                                          </>
+                                        ) : (
+                                          <>
+                                            <Upload size={13} />
+                                            Submit
+                                          </>
+                                        )}
+                                      </span>
+                                    </button>
+                                  )
+                                ) : k === "name" ? (
+                                  <div className="actions" title={e.info}>
+                                    <span className="run-title" title={e.name}>
+                                      {e.name}
+                                    </span>
+                                    {e.edited && (
+                                      <small
+                                        className="marker"
+                                        title="This local setup differs from the published run"
+                                      >
+                                        Local edits
+                                      </small>
+                                    )}
+                                    {e.source === "Local" && (
+                                      <>
+                                        <button
+                                          title="Edit setup"
+                                          onClick={() =>
+                                            navigate(true, e.entry)
+                                          }
+                                        >
+                                          <Pencil size={14} />
+                                        </button>
+                                        <button
+                                          title="Download JSON"
+                                          onClick={() => download(e.entry)}
+                                        >
+                                          <Download size={14} />
+                                        </button>
+                                        {!e.publishedCopy && (
+                                          <button
+                                            title="Delete local run"
+                                            onClick={() =>
+                                              perform(() => remove(e))
+                                            }
+                                          >
+                                            <Trash2 size={14} />
+                                          </button>
+                                        )}
+                                      </>
+                                    )}
+                                  </div>
+                                ) : k in fields ? (
+                                  display(e, k as keyof typeof fields)
+                                ) : (
+                                  e[k] || "—"
+                                )}
+                              </td>
+                            ))}
+                          </tr>
+                        ))}
+                      </tbody>
+                    </table>
+                  </div>
+                  {!visible.length && <p>No matching runs.</p>}
+                </section>
+              </div>
             </>
           )}
         </div>

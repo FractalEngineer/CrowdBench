@@ -4,18 +4,21 @@ import type { Entry, Setup, Log } from "./types";
 
 import { ComboBox } from "./ComboBox";
 export function format(k: string, s: string) {
+  const raw = s.replaceAll(",", "");
   if (
     !numeric.includes(k) ||
     !s ||
-    !Number.isFinite(Number(s)) ||
-    Number(s) <= 0
+    !Number.isFinite(Number(raw)) ||
+    Number(raw) <= 0
   )
     return s;
-  const n = Number(s);
+  const n = Number(raw);
   if (k === "diameter" || k === "height")
     return (n < 10 ? "0" : "") + String(n);
   if (k === "prop" || k === "pitch")
     return Number.isInteger(n) ? n.toFixed(1) : String(n);
+  if (k === "kv")
+    return n.toLocaleString("en-US", { maximumFractionDigits: 10 });
   return s;
 }
 export const stator = (e: Pick<Entry, "diameter" | "height">) =>
@@ -46,8 +49,8 @@ export function suggestions(
     .map((id) => ({ id, label: id }));
 }
 export const setupFields = {
-  diameter: "Stator diameter (mm)",
-  height: "Stator height (mm)",
+  diameter: "Stator ⌀ (mm)",
+  height: "Stator H",
   kv: "KV",
   motorBrand: "Motor brand",
   motor: "Motor model",
@@ -88,10 +91,12 @@ export function setupValues(raw: Partial<Setup> & { aio?: string }) {
   const values = Object.fromEntries(
     setupKeys.map((k) => [k, String(raw[k] ?? "")]),
   ) as Values;
+  if (values.loadCell === "Yes" || values.loadCell === "No")
+    values.loadCell = "HX711";
   values.fc ||= String(raw.aio ?? "");
   values.propUnit = raw.propUnit === "mm" ? "mm" : "in";
   values.pitchUnit = raw.pitchUnit === "mm" ? "mm" : "in";
-  for (const k of ["diameter", "height", "prop", "pitch"] as const)
+  for (const k of ["diameter", "height", "kv", "prop", "pitch"] as const)
     values[k] = format(k, values[k]);
   return values;
 }
@@ -100,6 +105,7 @@ export function restore(entry: Entry) {
   return {
     ...entry,
     fc: values.fc,
+    loadCell: values.loadCell || "HX711",
     propUnit: values.propUnit,
     pitchUnit: values.pitchUnit,
   } as Entry;
@@ -108,20 +114,17 @@ export function readSetup(form: FormData, entries: Entry[] = []) {
   const values = Object.fromEntries(
     setupKeys.map((k) => [k, String(form.get(k) ?? "").trim()]),
   ) as Values;
-  for (const k of ["linked", "loadCell"] as const)
-    values[k] = form.has(k) ? "Yes" : "No";
+  for (const k of ["linked"] as const) values[k] = form.has(k) ? "Yes" : "No";
   for (const k of Object.keys(setupFields) as SetupField[]) {
+    const raw = values[k].replaceAll(",", "");
     if (
       numeric.includes(k) &&
-      (!/^(?:\d+\.?\d*|\.\d+)$/.test(values[k]) ||
-        !Number.isFinite(Number(values[k])) ||
-        Number(values[k]) <= 0)
+      (!/^(?:\d+\.?\d*|\.\d+)$/.test(raw) ||
+        !Number.isFinite(Number(raw)) ||
+        Number(raw) <= 0)
     )
       throw Error("Enter a positive number for " + fields[k] + ".");
-    if (
-      k === "cells" &&
-      (!Number.isInteger(Number(values[k])) || Number(values[k]) > 12)
-    )
+    if (k === "cells" && (!Number.isInteger(Number(raw)) || Number(raw) > 12))
       throw Error("Select a 1S–12S pack.");
     if (!numeric.includes(k) && k !== "notes") {
       const match = suggestions(entries, k).find(
@@ -139,7 +142,7 @@ export function readSetup(form: FormData, entries: Entry[] = []) {
   return Object.fromEntries(
     setupKeys.map((k) => [
       k,
-      numeric.includes(k) ? Number(values[k]) : values[k],
+      numeric.includes(k) ? Number(values[k].replaceAll(",", "")) : values[k],
     ]),
   ) as Setup;
 }
@@ -161,7 +164,7 @@ export function SetupFields({
     const source =
       linked && k === "fcBrand" ? "escBrand" : linked && k === "fc" ? "esc" : k;
     const label = fields[k] + (optional.includes(k) ? " (optional)" : "");
-    if (k === "loadCell" || k === "linked")
+    if (k === "linked")
       return (
         <label key={k} className="check">
           <input
@@ -170,9 +173,7 @@ export function SetupFields({
             checked={v[k] === "Yes"}
             onChange={(e) => update(k, e.target.checked ? "Yes" : "No")}
           />
-          {k === "linked"
-            ? "AIO · Link ESC and FC brand and model"
-            : "Load cell used"}
+          AIO · Link ESC and FC brand and model
         </label>
       );
     const unit = k === "prop" ? "propUnit" : k === "pitch" ? "pitchUnit" : null;
@@ -267,7 +268,7 @@ export function SetupFields({
                   " · " +
                   stator(e) +
                   " · " +
-                  e.kv +
+                  format("kv", String(e.kv)) +
                   " KV · " +
                   e.cells +
                   "S",

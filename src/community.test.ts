@@ -4,6 +4,8 @@ import { examples, sameTrace } from "./types";
 import { format, stator, suggestions } from "./Setup";
 test("validate every repository record and keep IDs unique", () => {
   expect(new Set(community.map((e) => e.id)).size).toBe(community.length);
+  expect(community.every((e) => e.loadCell === "HX711")).toBe(true);
+  expect(community.every((e) => e.escFirmware === 'AM32 "2.22"')).toBe(true);
 });
 test("submission drops private metadata and rejects unknown fields", () => {
   const id = crypto.randomUUID();
@@ -28,6 +30,9 @@ test("submission drops private metadata and rejects unknown fields", () => {
   ).toThrow();
   expect(() =>
     validateRecord(JSON.stringify({ ...record, kv: 0 }), file),
+  ).toThrow();
+  expect(() =>
+    validateRecord(JSON.stringify({ ...record, loadCell: "" }), file),
   ).toThrow();
 });
 test("format dimensions and deduplicate templates across units and spelling", () => {

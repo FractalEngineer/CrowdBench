@@ -44,7 +44,7 @@ export function validateRecord(
     throw Error("Unexpected record fields.");
   const form = new FormData();
   for (const k of Object.keys(setupFields)) {
-    if (k === "linked" || k === "loadCell") {
+    if (k === "linked") {
       if (!["Yes", "No"].includes(e[k]))
         throw Error("Specify " + fields[k] + ".");
       if (e[k] === "No") continue;

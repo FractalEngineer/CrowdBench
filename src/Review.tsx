@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from "react";
 import { recordFor, validateRecord } from "./community";
 import type { Entry } from "./types";
-import { stator, display } from "./Setup";
+import { stator, display, format } from "./Setup";
 import { Download, Github } from "lucide-react";
 
 import { issueDraft } from "./issue";
@@ -63,8 +63,8 @@ export function Review({ entry, close }: { entry: Entry; close: () => void }) {
       <strong>
         {entry.motorBrand} {entry.motor}
       </strong>{" "}
-      · {stator(entry)} · {entry.kv} KV · {display(entry, "prop")} ·{" "}
-      {entry.samples.length} samples
+      · {stator(entry)} · {format("kv", String(entry.kv))} KV ·{" "}
+      {display(entry, "prop")} · {entry.samples.length} samples
       <p>
         GitHub will credit the account you use to create the issue. Your issue
         and data will be public. Check the run name and notes for private

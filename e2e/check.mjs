@@ -8,6 +8,24 @@ try {
   const click = (name) =>
     p.getByRole("button", { name, exact: true }).first().click();
   await p.locator(".recharts-line-curve").first().waitFor();
+  const companion = p.locator(".companion-link");
+  await expect(companion).toHaveAttribute(
+    "href",
+    "https://fractalengineer.github.io/Betabench/",
+  );
+  await expect(companion).toHaveAttribute("target", "_blank");
+  await expect(companion.locator("span")).toBeVisible();
+  await expect(companion.locator("img")).toHaveAttribute(
+    "src",
+    /betabench-wordmark\.svg$/,
+  );
+  await p.locator(".sidebar-toggle").click();
+  await expect(companion.locator("span")).toBeHidden();
+  await expect(companion.locator("img")).toHaveAttribute(
+    "src",
+    /betabench-icon\.svg$/,
+  );
+  await p.locator(".sidebar-toggle").click();
   await p.screenshot({ path: "test-results/library.png" });
   await p.evaluate(async () => {
     const req = indexedDB.open("betabench", 3);

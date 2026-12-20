@@ -84,7 +84,9 @@ function download(entry: Entry) {
 export default function App() {
   const [review, submit] = useState<Entry | null>(null);
   const [light, theme] = useState(localStorage.theme === "light"),
-    [mini, collapse] = useState(false);
+    [mini, collapse] = useState(
+      () => localStorage.getItem("sidebar-collapsed") === "true",
+    );
   const [entries, setEntries] = useState<Entry[]>([]),
     [ids, select] = useState<string[]>([]),
     [ready, loaded] = useState(false);
@@ -281,7 +283,10 @@ export default function App() {
           <button
             className="icon sidebar-toggle"
             aria-label="Toggle sidebar"
-            onClick={() => collapse(!mini)}
+            onClick={() => {
+              localStorage.setItem("sidebar-collapsed", String(!mini));
+              collapse(!mini);
+            }}
           >
             {mini ? <PanelLeftOpen size={17} /> : <PanelLeftClose size={17} />}
           </button>
@@ -307,13 +312,29 @@ export default function App() {
             <span className="nav-label">Import runs</span>
           </button>
         </nav>
-        <a
-          className="source-link"
-          title="View source on GitHub"
-          href="https://github.com/FractalEngineer/CrowdBench"
-        >
-          <Github size={19} />
-        </a>
+        <footer className="sidebar-footer">
+          <a
+            className="companion-link"
+            href="https://fractalengineer.github.io/Betabench/"
+            target="_blank"
+            rel="noreferrer"
+            aria-label="Make your own runs on BetaBench (opens in a new tab)"
+            title="Make your own runs on BetaBench (opens in a new tab)"
+          >
+            <span>Make your own runs on</span>
+            <img
+              src={`${import.meta.env.BASE_URL}brand/betabench-${mini ? "icon" : light ? "wordmark-light" : "wordmark"}.svg`}
+              alt="BetaBench"
+            />
+          </a>
+          <a
+            className="source-link"
+            title="View source on GitHub"
+            href="https://github.com/FractalEngineer/CrowdBench"
+          >
+            <Github size={19} />
+          </a>
+        </footer>
       </aside>
       <main>
         <header className="topbar">

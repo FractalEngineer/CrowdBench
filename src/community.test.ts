@@ -60,3 +60,20 @@ test("old records match only when every measurement matches", () => {
   b[3].current = 100;
   expect(sameTrace(a, b)).toBe(false);
 });
+test("preserves playback timing and rejects impossible command times", () => {
+  const id = crypto.randomUUID();
+  const record = recordFor({
+    ...examples[0],
+    id,
+    timing: "profile-monotonic-v1",
+    samples: [
+      { t: 0, throttle: 5, commandTimeMs: 0, latencyMs: 32 },
+      { t: 50, throttle: 5, commandTimeMs: 40, latencyMs: 30 },
+    ],
+  });
+  const read = () => validateRecord(JSON.stringify(record), id + ".json");
+  expect(read().timing).toBe(record.timing);
+  expect(read().samples[1]).toMatchObject(record.samples[1]);
+  record.samples[1].commandTimeMs = 51;
+  expect(read).toThrow();
+});

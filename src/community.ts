@@ -13,6 +13,7 @@ export function recordFor(e: Entry) {
     name: e.name,
     ...setup,
     selected: e.motors,
+    timing: e.timing,
     samples: e.samples,
   };
 }
@@ -38,6 +39,7 @@ export function validateRecord(
     "propUnit",
     "pitchUnit",
     "selected",
+    "timing",
     "samples",
   ]);
   if (Object.keys(e).some((k) => !allowed.has(k)))
@@ -69,6 +71,8 @@ export function validateRecord(
   const channels = new Set([
     "t",
     "throttle",
+    "commandTimeMs",
+    "latencyMs",
     "voltage",
     "current",
     "power",

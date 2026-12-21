@@ -2,6 +2,8 @@ import { openDB } from "idb";
 export type Sample = {
   t: number;
   throttle: number;
+  commandTimeMs?: number;
+  latencyMs?: number;
   voltage?: number;
   current?: number;
   power?: number;
@@ -11,6 +13,7 @@ export type Sample = {
 };
 export type Log = {
   sourceId?: string;
+  timing?: "profile-monotonic-v1";
   name: string;
   samples: Sample[];
   motors: number[];
@@ -61,6 +64,8 @@ function csv(text: string) {
       return {
         t: num("time_ms"),
         throttle: num("throttle_pct"),
+        commandTimeMs: num("command_time_ms"),
+        latencyMs: num("latency_ms"),
         voltage: num("voltage_V"),
         current: num("current_A"),
         power: num("power_W"),
@@ -84,6 +89,9 @@ export function normalize(run: any, name: string): Log {
     run.samples.length > 200000
   )
     throw Error("A run needs 2–200,000 samples.");
+  if (run.timing !== undefined && run.timing !== "profile-monotonic-v1")
+    throw Error("Unknown recording clock.");
+  let lastCommand = 0;
   let last = 0,
     count = 0;
   const samples = run.samples.map((s: Sample, i: number) => {
@@ -91,6 +99,15 @@ export function normalize(run: any, name: string): Log {
       !s ||
       !Number.isFinite(s.t) ||
       s.t < last ||
+      (run.timing &&
+        (s.commandTimeMs === undefined ||
+          (i === 0 ? s.t !== 0 : s.t === last))) ||
+      (s.commandTimeMs !== undefined &&
+        (!Number.isFinite(s.commandTimeMs) ||
+          s.commandTimeMs < lastCommand ||
+          s.commandTimeMs > s.t)) ||
+      (s.latencyMs !== undefined &&
+        (!Number.isFinite(s.latencyMs) || s.latencyMs < 0)) ||
       !Number.isFinite(s.throttle) ||
       s.throttle < 0 ||
       s.throttle > 100 ||
@@ -105,10 +122,13 @@ export function normalize(run: any, name: string): Log {
     )
       throw Error("Invalid measurement at sample " + (i + 1));
     last = s.t;
+    if (s.commandTimeMs !== undefined) lastCommand = s.commandTimeMs;
     count = Math.max(count, s.rpm?.length ?? 0, s.escTemperature?.length ?? 0);
     return {
       t: s.t,
       throttle: s.throttle,
+      commandTimeMs: s.commandTimeMs,
+      latencyMs: s.latencyMs,
       voltage: s.voltage ?? undefined,
       current: s.current ?? undefined,
       power:
@@ -128,6 +148,7 @@ export function normalize(run: any, name: string): Log {
       run.selected.includes(i),
   );
   return {
+    timing: run.timing,
     sourceId:
       typeof run.sourceId === "string"
         ? run.sourceId

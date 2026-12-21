@@ -92,6 +92,8 @@ export function stage(body, issue) {
   const submittedBy = issue.user?.login;
   if (typeof submittedBy !== "string" || !submittedBy.trim())
     throw Error("Missing GitHub issue author.");
+  if (record.escFirmware === 'AM32 "2.22"')
+    record.escFirmware = "AM32 2.22";
   return {
     file: "runs/" + record.id + ".json",
     body: JSON.stringify({ ...record, submittedBy }),

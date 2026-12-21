@@ -50,6 +50,14 @@ test("attribution always comes from the GitHub issue author", () => {
   expect(() => stage(JSON.stringify({ id }), {})).toThrow();
   expect(() => stage(JSON.stringify({ id: "../file" }), event.issue)).toThrow();
 });
+test("normalizes legacy quoted ESC firmware", () => {
+  const id = crypto.randomUUID();
+  const staged = stage(
+    JSON.stringify({ id, escFirmware: 'AM32 "2.22"' }),
+    event.issue,
+  );
+  expect(JSON.parse(staged.body).escFirmware).toBe("AM32 2.22");
+});
 import { checkedBody } from "./submission.mjs";
 import { issueDraft, unpack, fingerprint, maxLink } from "../src/issue";
 import { examples } from "../src/types";

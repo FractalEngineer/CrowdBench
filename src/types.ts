@@ -267,7 +267,7 @@ export const examples: Entry[] = ["Freestyle", "Race", "Long range"].map(
       motorBrand: ["T-Motor", "iFlight", "EMAX"][i],
       propBrand: ["Gemfan", "HQProp", "Gemfan"][i],
       escBrand: "SpeedyBee",
-      escFirmware: 'AM32 "2.22"',
+      escFirmware: 'AM32 2.22',
       fcBrand: "SpeedyBee",
       fc: i === 2 ? "Bluejay 45A" : "F405",
       fcFirmware: "Betaflight 4.5",

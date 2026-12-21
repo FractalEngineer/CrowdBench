@@ -46,12 +46,13 @@ jobs:
     with:
       revision: ${{ needs.approve.outputs.revision }}
   close:
-    needs: deploy
+    needs: [approve, deploy]
+    if: always() && needs.approve.result == 'success'
     runs-on: ubuntu-latest
     permissions:
       issues: write
     steps:
-      - name: Mark the deployed submission as completed
+      - name: Mark the published submission as completed
         env:
           GH_TOKEN: ${{ github.token }}
           NUMBER: ${{ github.event.issue.number }}

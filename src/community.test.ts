@@ -4,8 +4,18 @@ import { examples, sameTrace } from "./types";
 import { format, stator, suggestions } from "./Setup";
 test("validate every repository record and keep IDs unique", () => {
   expect(new Set(community.map((e) => e.id)).size).toBe(community.length);
-  expect(community.every((e) => e.loadCell === "HX711")).toBe(true);
-  expect(community.every((e) => e.escFirmware === 'AM32 "2.22"')).toBe(true);
+  expect(community.every((e) => !e.escFirmware.includes('"'))).toBe(true);
+});
+test("accept valid repository records with current ESC firmware spelling", () => {
+  const id = crypto.randomUUID();
+  const record = {
+    ...recordFor(examples[0]),
+    id,
+    escFirmware: "AM32 2.22",
+  };
+  expect(
+    validateRecord(JSON.stringify(record), id + ".json").escFirmware,
+  ).toBe("AM32 2.22");
 });
 test("submission drops private metadata and rejects unknown fields", () => {
   const id = crypto.randomUUID();

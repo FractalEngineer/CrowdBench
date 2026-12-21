@@ -54,9 +54,9 @@ export const setupFields = {
   kv: "KV",
   motorBrand: "Motor brand",
   motor: "Motor model",
+  propBrand: "Prop brand",
   prop: "Prop diameter",
   pitch: "Prop pitch",
-  propBrand: "Prop brand",
   propeller: "Prop model",
   escBrand: "ESC brand",
   esc: "ESC model",
@@ -74,7 +74,7 @@ type Field = keyof typeof fields;
 type SetupField = keyof typeof setupFields;
 const groups = {
   Motor: ["diameter", "height", "kv", "motorBrand", "motor"],
-  Propeller: ["prop", "pitch", "propBrand", "propeller"],
+  Propeller: ["propBrand", "prop", "pitch", "propeller"],
   ESC: ["escBrand", "esc", "escFirmware"],
   FC: ["fcBrand", "fc", "fcFirmware"],
   Test: ["linked", "cells", "loadCell", "notes"],

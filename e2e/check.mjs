@@ -24,11 +24,20 @@ try {
   await checkDefaults();
   await expect(p.locator(".runs thead")).toContainText("Stator ⌀ (mm)");
   await expect(p.locator(".runs thead")).toContainText("Stator H");
+  const headers = await p
+    .locator(".runs thead th button")
+    .allTextContents();
+  expect(headers.indexOf("Prop brand")).toBeLessThan(
+    headers.indexOf("Prop diameter"),
+  );
+  expect(headers.indexOf("Prop brand")).toBeLessThan(
+    headers.indexOf("Prop pitch"),
+  );
   await expect(
     p.locator(".runs thead th").filter({ hasText: /^Stator$/ }),
   ).toHaveCount(0);
   await expect(p.locator(".runs tbody")).toContainText("HX711");
-  await expect(p.locator(".runs tbody")).toContainText('AM32 "2.22"');
+  await expect(p.locator(".runs tbody")).toContainText('AM32 2.22');
   await expect(p.locator(".runs tbody")).toContainText("25,000");
   await expect(p.locator(".runs tbody")).toContainText("toasty enamel smell");
   await click("Fields");
@@ -159,6 +168,15 @@ try {
   }))
     await p.locator("[name=" + k + "]").fill(v);
 
+  const propeller = p.locator(".setup-section").filter({
+    has: p.getByRole("heading", { name: "Propeller", exact: true }),
+  });
+  await expect(propeller.locator(".setup-grid > div > span")).toHaveText([
+    "Prop brand",
+    "Prop diameter",
+    "Prop pitch",
+    "Prop model (optional)",
+  ]);
   await choose("Test voltage", "12S");
   await choose("Prop diameter unit", "mm");
   await expect(p.locator("[name=prop]")).toHaveValue("127.0");

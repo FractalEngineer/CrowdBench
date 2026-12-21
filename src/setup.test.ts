@@ -6,6 +6,7 @@ import {
   readSetup,
   matches,
   fields,
+  setupFields,
   format,
 } from "./Setup";
 
@@ -60,4 +61,9 @@ test("KV values display thousands separators and parse them", () => {
     else if (k !== "linked") form.set(k, v);
   }
   expect(readSetup(form).kv).toBe(25000);
+});
+test("propeller manufacturer precedes propeller measurements", () => {
+  const fields = Object.keys(setupFields);
+  expect(fields.indexOf("propBrand")).toBeLessThan(fields.indexOf("prop"));
+  expect(fields.indexOf("propBrand")).toBeLessThan(fields.indexOf("pitch"));
 });

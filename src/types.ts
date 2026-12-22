@@ -20,6 +20,26 @@ export type Sample = {
   escTelemetryInvalidPct?: (number | undefined)[];
   escTelemetryRejected?: (number | undefined)[];
 };
+export type SourceClock = "command" | "battery" | "motorTelemetry" | "hx";
+export function sourceTimeMs(sample: Sample, clock: SourceClock) {
+  if (clock === "battery") return sample.batteryTimeMs ?? sample.t;
+  if (clock === "motorTelemetry")
+    return sample.motorTelemetryTimeMs ?? sample.t;
+  if (clock === "hx") return sample.hxTimeMs ?? sample.t;
+  return sample.t;
+}
+export const LEGACY_HX_TIME_OFFSET_MS = 50;
+export function backfillLegacyHxTimeline(samples: Sample[]) {
+  if (
+    !samples.some((sample) => sample.hxTimeMs !== undefined) &&
+    samples.some((sample) => sample.thrustG !== undefined)
+  )
+    return samples.map((sample) => ({
+      ...sample,
+      hxTimeMs: Math.max(0, sample.t - LEGACY_HX_TIME_OFFSET_MS),
+    }));
+  return samples;
+}
 export type Log = {
   sourceId?: string;
   timing?: "profile-monotonic-v1" | "profile-synchronous-v1";
@@ -237,7 +257,7 @@ export function normalize(run: any, name: string): Log {
           ? run.id
           : undefined,
     name: String(run.name || run.notes || name),
-    samples,
+    samples: backfillLegacyHxTimeline(samples),
     motors,
     info: [
       run.identity?.simulated ? "Simulator" : "",

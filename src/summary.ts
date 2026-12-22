@@ -1,4 +1,4 @@
-import type { Log, Sample } from "./types";
+import { sourceTimeMs, type Log, type Sample, type SourceClock } from "./types";
 
 export type RunSummary = {
   basis: "held" | "peak";
@@ -20,19 +20,35 @@ function average(values: (number | undefined)[]) {
     : undefined;
 }
 
-function summarizeSamples(samples: Sample[]) {
-  const thrustG = average(samples.map((sample) => sample.thrustG));
-  const current = average(samples.map((sample) => sample.current));
-  const power = average(samples.map((sample) => sample.power));
-  return {
-    thrustG,
-    current,
-    power,
-    efficiency:
-      thrustG !== undefined && power !== undefined && power > 0
-        ? thrustG / power
-        : undefined,
-  };
+function valueAtTime(
+  samples: Sample[],
+  key: "current" | "power",
+  clock: SourceClock,
+  timeMs: number,
+) {
+  const points = samples
+    .flatMap((sample) => {
+      const value = sample[key];
+      return value !== undefined && Number.isFinite(value)
+        ? [{ time: sourceTimeMs(sample, clock), value }]
+        : [];
+    })
+    .sort((a, b) => a.time - b.time);
+  if (!points.length) return undefined;
+  if (timeMs <= points[0].time) return points[0].value;
+  if (timeMs >= points.at(-1)!.time) return points.at(-1)!.value;
+  for (let i = 1; i < points.length; i++) {
+    const before = points[i - 1];
+    const after = points[i];
+    if (timeMs > after.time) continue;
+    if (after.time <= before.time) return after.value;
+    const ratio = Math.max(
+      0,
+      Math.min(1, (timeMs - before.time) / (after.time - before.time)),
+    );
+    return before.value + (after.value - before.value) * ratio;
+  }
+  return points.at(-1)!.value;
 }
 
 function lastFullThrottleWindow(log: Pick<Log, "profile">) {
@@ -71,26 +87,45 @@ export function summarizeRun(
       peak = sample;
   if (!peak) return { basis: "peak" };
 
+  const peakTime = sourceTimeMs(peak, "hx");
+  const peakCurrent = valueAtTime(log.samples, "current", "battery", peakTime);
+  const peakPower = valueAtTime(log.samples, "power", "battery", peakTime);
   const peakSummary: RunSummary = {
     basis: "peak",
     thrustG: peak.thrustG,
-    current: peak.current,
-    power: peak.power,
+    current: peakCurrent,
+    power: peakPower,
     efficiency:
-      peak.thrustG !== undefined && peak.power !== undefined && peak.power > 0
-        ? peak.thrustG / peak.power
+      peak.thrustG !== undefined && peakPower !== undefined && peakPower > 0
+        ? peak.thrustG / peakPower
         : undefined,
   };
 
   const hold = lastFullThrottleWindow(log);
   if (hold !== undefined) {
-    const window = log.samples.filter(
-      (sample) =>
-        Math.abs(sample.t - hold.center) <= SAMPLE_HALF_WINDOW_MS &&
-        Math.abs(sample.throttle - hold.maxThrottle) <= THROTTLE_EPSILON,
-    );
-    const held = summarizeSamples(window);
-    if (held.thrustG !== undefined) return { basis: "held", ...held };
+    const window = (clock: SourceClock) =>
+      log.samples.filter(
+        (sample) =>
+          Math.abs(sourceTimeMs(sample, clock) - hold.center) <=
+            SAMPLE_HALF_WINDOW_MS &&
+          Math.abs(sample.throttle - hold.maxThrottle) <= THROTTLE_EPSILON,
+      );
+    const thrust = window("hx");
+    const electrical = window("battery");
+    const held = {
+      thrustG: average(thrust.map((sample) => sample.thrustG)),
+      current: average(electrical.map((sample) => sample.current)),
+      power: average(electrical.map((sample) => sample.power)),
+    };
+    if (held.thrustG !== undefined)
+      return {
+        basis: "held",
+        ...held,
+        efficiency:
+          held.power !== undefined && held.power > 0
+            ? held.thrustG / held.power
+            : undefined,
+      };
   }
   return peakSummary;
 }

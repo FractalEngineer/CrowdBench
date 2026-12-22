@@ -7,7 +7,7 @@ import {
   XAxis,
   YAxis,
 } from "recharts";
-import type { Sample } from "./types";
+import { sourceTimeMs, type Sample } from "./types";
 import { loadUnits, type LoadUnit } from "./calibration";
 export const metrics = {
   throttle: { label: "Throttle", unit: "%", color: "#ffbb00" },
@@ -108,10 +108,10 @@ function measurementValue(
 }
 export function metricTimeMs(sample: Sample, key: Metric) {
   if (key === "thrustG" || key === "efficiency")
-    return sample.hxTimeMs ?? sample.t;
+    return sourceTimeMs(sample, "hx");
   if (key === "voltage" || key === "current" || key === "power")
-    return sample.batteryTimeMs ?? sample.t;
-  if (isMotorMetric(key)) return sample.motorTelemetryTimeMs ?? sample.t;
+    return sourceTimeMs(sample, "battery");
+  if (isMotorMetric(key)) return sourceTimeMs(sample, "motorTelemetry");
   return sample.t;
 }
 function interpolatedValue(

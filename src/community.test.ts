@@ -23,6 +23,16 @@ test("validate every repository record and keep IDs unique", () => {
     ),
   ).toBe(true);
 });
+test("legacy published runs receive the aligned load-cell clock", () => {
+  expect(community.length).toBeGreaterThan(0);
+  expect(
+    community.every((e) =>
+      e.samples.every(
+        (sample) => Number.isFinite(sample.hxTimeMs) && sample.hxTimeMs! >= 0,
+      ),
+    ),
+  ).toBe(true);
+});
 test("accept valid repository records with current ESC firmware spelling", () => {
   const id = crypto.randomUUID();
   const record = {

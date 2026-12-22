@@ -29,6 +29,12 @@ test("legacy AIO text and original inch dimensions remain available", () => {
     loadCell: "HX711",
   });
   expect(restore({ ...examples[0], loadCell: "No" }).loadCell).toBe("HX711");
+  expect(
+    restore({
+      ...examples[0],
+      samples: [{ t: 100, throttle: 50, thrustG: 75 }],
+    }).samples[0].hxTimeMs,
+  ).toBe(50);
 });
 test("only motor model, prop model and notes can be blank", () => {
   const form = new FormData();

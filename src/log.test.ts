@@ -13,6 +13,19 @@ test("BetaBench quoted CSV and calculated power", () => {
   expect(r.samples[0].voltage).toBeUndefined();
   expect(r.samples[0].rpm).toBeUndefined();
 });
+test("legacy recordings restore the 50 ms load-cell timestamp offset", () => {
+  const r = parse(
+    JSON.stringify({
+      samples: [
+        { t: 0, throttle: 0, thrustG: 0 },
+        { t: 100, throttle: 50, thrustG: 75 },
+        { t: 200, throttle: 100, thrustG: 164 },
+      ],
+    }),
+    "legacy.json",
+  );
+  expect(r.samples.map((s) => s.hxTimeMs)).toEqual([0, 50, 150]);
+});
 test("BetaBench CSV keeps source times and ESC telemetry quality", () => {
   const r = parse(
     "time_ms,throttle_pct,rpm,battery_time_ms,motor_telemetry_time_ms,hx_time_ms,esc_telemetry_invalid_pct,esc_telemetry_rejected\n" +

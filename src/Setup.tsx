@@ -1,6 +1,11 @@
 import type { LibraryRow } from "./library";
 import { useState } from "react";
-import type { Entry, Setup, Log } from "./types";
+import {
+  backfillLegacyHxTimeline,
+  type Entry,
+  type Setup,
+  type Log,
+} from "./types";
 
 import { ComboBox } from "./ComboBox";
 export function format(k: string, s: string) {
@@ -112,6 +117,7 @@ export function restore(entry: Entry) {
         : "Plugged";
   return {
     ...entry,
+    samples: backfillLegacyHxTimeline(entry.samples),
     fc: values.fc,
     loadCell: values.loadCell || "HX711",
     propUnit: values.propUnit,

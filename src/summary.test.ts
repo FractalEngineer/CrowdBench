@@ -39,6 +39,60 @@ describe("run summary", () => {
     expect(summary.efficiency).toBeCloseTo(160 / 54, 3);
   });
 
+  it("uses each stream's acquisition time for the held summary", () => {
+    const summary = summarizeRun({
+      profile: profile([
+        { timeMs: 0, throttle: 0 },
+        { timeMs: 22000, throttle: 100 },
+        { timeMs: 24000, throttle: 100 },
+        { timeMs: 26000, throttle: 0 },
+      ]),
+      samples: [
+        {
+          t: 22900,
+          throttle: 100,
+          hxTimeMs: 22890,
+          batteryTimeMs: 22950,
+          thrustG: 500,
+          current: 8.2,
+          power: 65,
+        },
+        {
+          t: 23000,
+          throttle: 100,
+          hxTimeMs: 23000,
+          batteryTimeMs: 22920,
+          thrustG: 160.4,
+          current: 6.52,
+          power: 54.2,
+        },
+        {
+          t: 23050,
+          throttle: 100,
+          hxTimeMs: 23050,
+          batteryTimeMs: 23200,
+          thrustG: 159.6,
+          current: 9,
+          power: 75,
+        },
+        {
+          t: 23120,
+          throttle: 100,
+          hxTimeMs: 23150,
+          batteryTimeMs: 23060,
+          thrustG: 220,
+          current: 6.48,
+          power: 53.8,
+        },
+      ],
+    });
+    expect(summary.basis).toBe("held");
+    expect(summary.thrustG).toBeCloseTo(160, 1);
+    expect(summary.current).toBeCloseTo((8.2 + 6.52 + 6.48) / 3, 2);
+    expect(summary.power).toBeCloseTo((65 + 54.2 + 53.8) / 3, 1);
+    expect(summary.efficiency).toBeCloseTo(160 / ((65 + 54.2 + 53.8) / 3), 3);
+  });
+
   it("falls back to the peak sample without a usable recording profile", () => {
     const summary = summarizeRun({
       samples: [
@@ -53,6 +107,44 @@ describe("run summary", () => {
       current: 6.3,
       power: 52,
       efficiency: 164 / 52,
+    });
+  });
+
+  it("aligns peak efficiency electrical data to the load-cell timestamp", () => {
+    const summary = summarizeRun({
+      samples: [
+        {
+          t: 50,
+          throttle: 50,
+          hxTimeMs: 0,
+          thrustG: 80,
+          current: 2,
+          power: 10,
+        },
+        {
+          t: 100,
+          throttle: 100,
+          hxTimeMs: 50,
+          thrustG: 164,
+          current: 6.3,
+          power: 52,
+        },
+        {
+          t: 150,
+          throttle: 100,
+          hxTimeMs: 100,
+          thrustG: 120,
+          current: 4,
+          power: 40,
+        },
+      ],
+    });
+    expect(summary).toEqual({
+      basis: "peak",
+      thrustG: 164,
+      current: 2,
+      power: 10,
+      efficiency: 16.4,
     });
   });
 });

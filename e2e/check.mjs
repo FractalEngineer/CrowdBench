@@ -24,24 +24,34 @@ try {
   await checkDefaults();
   await expect(p.locator(".runs thead")).toContainText("Stator ⌀ (mm)");
   await expect(p.locator(".runs thead")).toContainText("Stator H");
-  const headers = await p
-    .locator(".runs thead th button")
-    .allTextContents();
-  expect(headers.indexOf("Prop brand")).toBeLessThan(
-    headers.indexOf("Prop diameter"),
+  await expect(p.locator(".runs thead")).toContainText("Motor connection");
+  const headers = await p.locator(".runs thead th button").allTextContents();
+  const headerNames = headers.map((h) => h.replace(/[↑↓]/g, "").trim());
+  expect(headerNames).not.toContain("Run");
+  expect(headerNames.at(-1)).toBe("Submitted date");
+  expect(headerNames.indexOf("Prop brand")).toBeLessThan(
+    headerNames.indexOf("Prop diameter"),
   );
-  expect(headers.indexOf("Prop brand")).toBeLessThan(
-    headers.indexOf("Prop pitch"),
+  expect(headerNames.indexOf("Prop brand")).toBeLessThan(
+    headerNames.indexOf("Prop pitch"),
   );
+  const newest = p.locator(".runs tbody tr").first();
+  await expect(newest.locator('input[type="checkbox"]')).toHaveAttribute(
+    "aria-label",
+    "Compare Community Lucid-AIO_FE-SCOUT-v2_1203-12k_HQ-3522_soldered",
+  );
+  await expect(newest.locator("td").last()).toContainText("2026");
   await expect(
     p.locator(".runs thead th").filter({ hasText: /^Stator$/ }),
   ).toHaveCount(0);
   await expect(p.locator(".runs tbody")).toContainText("HX711");
-  await expect(p.locator(".runs tbody")).toContainText('AM32 2.22');
+  await expect(p.locator(".runs tbody")).toContainText("AM32 2.22");
   await expect(p.locator(".runs tbody")).toContainText("25,000");
   await expect(p.locator(".runs tbody")).toContainText("toasty enamel smell");
   await click("Fields");
   const fieldMenu = p.locator("#run-fields");
+  await expect(fieldMenu.getByLabel("Show Run field")).not.toBeChecked();
+  await expect(fieldMenu.getByLabel("Show Submitted date field")).toBeChecked();
   await expect(
     fieldMenu.getByLabel("Show Peak thrust (g) field"),
   ).toBeChecked();
@@ -51,6 +61,7 @@ try {
     .getByRole("button", { name: "Show all", exact: true })
     .click();
   await expect(p.locator(".runs thead")).toContainText("Peak thrust (g)");
+  await expect(p.locator(".runs thead")).toContainText("Run");
   await click("Fields");
   const comparison = p.locator(".comparison-panel");
   const comparisonBox = await comparison.boundingBox();
@@ -167,6 +178,8 @@ try {
     notes: "first pass",
   }))
     await p.locator("[name=" + k + "]").fill(v);
+  await choose("Motor connection", "Plugged");
+  await expect(p.locator("[name=motorConnection]")).toHaveValue("Plugged");
 
   const propeller = p.locator(".setup-section").filter({
     has: p.getByRole("heading", { name: "Propeller", exact: true }),
@@ -226,7 +239,9 @@ try {
   expect(url.searchParams.get("body")).toContain("2 samples");
   expect(url.searchParams.get("body")).not.toContain("first pass");
 
-  expect(url.searchParams.get("title")).toMatch(/^Xing Micro · 0802/);
+  expect(url.searchParams.get("title")).toBe(
+    "Xing Micro · 0802 · 1,900 KV · Gemfan 127.0mm × 4.1in · 12S",
+  );
   const fragment = url.searchParams
     .get("body")
     .split("#review=")[1]
@@ -268,6 +283,7 @@ try {
   await choose("Reuse setup", "Saved");
   await expect(p.locator("[name=diameter]")).toHaveValue("08");
   await expect(p.locator("[name=height]")).toHaveValue("02");
+  await expect(p.locator("[name=motorConnection]")).toHaveValue("Plugged");
   await choose("Motor brand", "xin");
   await expect(p.locator("[name=motorBrand]")).toHaveValue("Xing");
 
@@ -300,7 +316,27 @@ try {
 
   await click("Filters");
   const filters = p.locator(".filters");
-  await expect(filters.locator("select")).toHaveCount(21);
+  await expect(filters.locator("select")).toHaveCount(22);
+  const filterNames = await filters
+    .locator("select")
+    .evaluateAll((nodes) =>
+      nodes.map((node) => node.getAttribute("aria-label")),
+    );
+  expect(filterNames.indexOf("Motor brand")).toBeLessThan(
+    filterNames.indexOf("Stator ⌀ (mm)"),
+  );
+  expect(filterNames.indexOf("Motor model")).toBeLessThan(
+    filterNames.indexOf("Stator ⌀ (mm)"),
+  );
+  expect(filterNames.indexOf("Prop brand")).toBeLessThan(
+    filterNames.indexOf("Prop model"),
+  );
+  expect(filterNames.indexOf("Prop model")).toBeLessThan(
+    filterNames.indexOf("Prop diameter"),
+  );
+  await expect(
+    filters.getByLabel("Motor connection").locator("option"),
+  ).toHaveText(["All", "Plugged", "Soldered"]);
   await filters.getByLabel("Source").selectOption("Local");
   await filters
     .getByLabel("Prop diameter")
@@ -375,6 +411,15 @@ try {
     await expect(p.locator("button.published")).toHaveCount(0);
     await click("Filters");
   }
+  const clearSelection = p.locator(
+    '.runs thead input[aria-label="Clear selected runs"]',
+  );
+  await expect(p.locator(".runs tr.picked")).toHaveCount(2);
+  expect(await clearSelection.evaluate((el) => el.indeterminate)).toBe(true);
+  await expect(clearSelection).toHaveCSS("accent-color", "rgb(138, 138, 138)");
+  await clearSelection.click();
+  await expect(p.locator(".runs tr.picked")).toHaveCount(0);
+  await expect(clearSelection).toBeDisabled();
   await p.setViewportSize({ width: 3840, height: 1600 });
   await p.waitForTimeout(300);
   const wideContent = await p.locator(".content").boundingBox();

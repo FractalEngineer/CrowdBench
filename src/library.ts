@@ -43,6 +43,7 @@ export function libraryRows(entries: Entry[], demo = false) {
       source: demo ? "Example" : remote ? "Community" : "Local",
       status: demo ? "Example" : publishedCopy ? "Published" : "Unpublished",
       submittedBy: publishedCopy?.submittedBy,
+      submittedAt: publishedCopy?.submittedAt ?? entry.submittedAt,
     };
   });
 }

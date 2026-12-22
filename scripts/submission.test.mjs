@@ -9,6 +9,7 @@ const event = {
     state: "open",
     user: { login: "Pilot" },
     body: "[test.json](" + url + ")",
+    created_at: "2026-12-20T17:34:30Z",
   },
 };
 test("allow only the approved GitHub attachment on this issue", () => {
@@ -45,9 +46,16 @@ test("attribution always comes from the GitHub issue author", () => {
   for (const submittedBy of [undefined, "SomeoneElse"]) {
     const staged = stage(JSON.stringify({ id, submittedBy }), event.issue);
     expect(staged.file).toBe("runs/" + id + ".json");
-    expect(JSON.parse(staged.body)).toEqual({ id, submittedBy: "Pilot" });
+    expect(JSON.parse(staged.body)).toEqual({
+      id,
+      submittedBy: "Pilot",
+      submittedAt: "2026-12-20T17:34:30Z",
+    });
   }
   expect(() => stage(JSON.stringify({ id }), {})).toThrow();
+  expect(() =>
+    stage(JSON.stringify({ id }), { ...event.issue, created_at: "" }),
+  ).toThrow("Missing submission date");
   expect(() => stage(JSON.stringify({ id: "../file" }), event.issue)).toThrow();
 });
 test("normalizes quoted ESC firmware", () => {
@@ -75,7 +83,9 @@ test("manufacturer and model lead, and the complete trace survives review", asyn
   expect(draft.inline).toBe(true);
   const u = new URL(draft.url);
   const body = u.searchParams.get("body");
-  expect(u.searchParams.get("title")).toMatch(/^T-Motor F40 Pro · 2207/);
+  expect(u.searchParams.get("title")).toBe(
+    "T-Motor F40 Pro · 2207 · 1,850 KV · Gemfan 5.0in × 4.3in · 6S",
+  );
   expect(body).toMatch(/^### T-Motor F40 Pro/);
   const json = JSON.stringify(recordFor(entry));
   expect(await unpack(body.split("#review=")[1].split(")")[0])).toBe(json);
@@ -96,6 +106,9 @@ test("manufacturer and model lead, and the complete trace survives review", asyn
   expect(
     JSON.parse(stage(checkedBody(issue, approved), issue).body).submittedBy,
   ).toBe("Pilot");
+  expect(
+    JSON.parse(stage(checkedBody(issue, approved), issue).body).submittedAt,
+  ).toBe("2026-12-20T17:34:30Z");
 });
 test("long runs use a short link and require the matching file", async () => {
   const entry = { ...examples[0], id: crypto.randomUUID() };

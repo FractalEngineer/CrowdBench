@@ -54,6 +54,7 @@ export const setupFields = {
   kv: "KV",
   motorBrand: "Motor brand",
   motor: "Motor model",
+  motorConnection: "Motor connection",
   propBrand: "Prop brand",
   prop: "Prop diameter",
   pitch: "Prop pitch",
@@ -73,7 +74,7 @@ export const fields = { submittedBy: "Submitted by", ...setupFields };
 type Field = keyof typeof fields;
 type SetupField = keyof typeof setupFields;
 const groups = {
-  Motor: ["diameter", "height", "kv", "motorBrand", "motor"],
+  Motor: ["diameter", "height", "kv", "motorBrand", "motor", "motorConnection"],
   Propeller: ["propBrand", "prop", "pitch", "propeller"],
   ESC: ["escBrand", "esc", "escFirmware"],
   FC: ["fcBrand", "fc", "fcFirmware"],
@@ -102,12 +103,20 @@ export function setupValues(raw: Partial<Setup> & { aio?: string }) {
 }
 export function restore(entry: Entry) {
   const values = setupValues(entry);
+  const motorConnection =
+    values.motorConnection === "Plugged" ||
+    values.motorConnection === "Soldered"
+      ? values.motorConnection
+      : entry.diameter >= 12
+        ? "Soldered"
+        : "Plugged";
   return {
     ...entry,
     fc: values.fc,
     loadCell: values.loadCell || "HX711",
     propUnit: values.propUnit,
     pitchUnit: values.pitchUnit,
+    motorConnection,
   } as Entry;
 }
 export function readSetup(form: FormData, entries: Entry[] = []) {
@@ -117,6 +126,8 @@ export function readSetup(form: FormData, entries: Entry[] = []) {
   for (const k of ["linked"] as const) values[k] = form.has(k) ? "Yes" : "No";
   for (const k of Object.keys(setupFields) as SetupField[]) {
     const raw = values[k].replaceAll(",", "");
+    if (k === "motorConnection" && !["Plugged", "Soldered"].includes(values[k]))
+      throw Error("Select Plugged or Soldered for motor connection.");
     if (
       numeric.includes(k) &&
       (!/^(?:\d+\.?\d*|\.\d+)$/.test(raw) ||
@@ -126,7 +137,7 @@ export function readSetup(form: FormData, entries: Entry[] = []) {
       throw Error("Enter a positive number for " + fields[k] + ".");
     if (k === "cells" && (!Number.isInteger(Number(raw)) || Number(raw) > 12))
       throw Error("Select a 1S–12S pack.");
-    if (!numeric.includes(k) && k !== "notes") {
+    if (!numeric.includes(k) && k !== "notes" && k !== "motorConnection") {
       const match = suggestions(entries, k).find(
         (o) => canonical(o.label) === canonical(values[k]),
       );
@@ -178,12 +189,17 @@ export function SetupFields({
       );
     const unit = k === "prop" ? "propUnit" : k === "pitch" ? "pitchUnit" : null;
     const options =
-      k === "cells"
-        ? Array.from({ length: 12 }, (_, i) => ({
-            id: String(i + 1),
-            label: i + 1 + "S",
-          }))
-        : suggestions(entries, k, unit ? v[unit] : undefined);
+      k === "motorConnection"
+        ? [
+            { id: "Plugged", label: "Plugged" },
+            { id: "Soldered", label: "Soldered" },
+          ]
+        : k === "cells"
+          ? Array.from({ length: 12 }, (_, i) => ({
+              id: String(i + 1),
+              label: i + 1 + "S",
+            }))
+          : suggestions(entries, k, unit ? v[unit] : undefined);
     const input = (
       <ComboBox
         name={k}
@@ -194,8 +210,14 @@ export function SetupFields({
         readOnly={source !== k}
         decimal={numeric.includes(k)}
         options={options}
-        fixed={k === "cells"}
-        placeholder={k === "cells" ? "Select pack" : undefined}
+        fixed={k === "cells" || k === "motorConnection"}
+        placeholder={
+          k === "cells"
+            ? "Select pack"
+            : k === "motorConnection"
+              ? "Select connection"
+              : undefined
+        }
         format={(s) => format(k, s)}
       />
     );
@@ -317,9 +339,13 @@ export function display(e: Entry, k: Field) {
   return format(k, String(e[k] || "—"));
 }
 const filterLabels = { source: "Source", status: "Status", ...fields };
-const filterGroups = {
+export const filterGroups = {
   Library: ["source", "status", "submittedBy"],
-  ...groups,
+  Motor: ["motorBrand", "motor", "motorConnection", "diameter", "height", "kv"],
+  Propeller: ["propBrand", "propeller", "prop", "pitch"],
+  ESC: ["escBrand", "esc", "escFirmware"],
+  FC: ["fcBrand", "fc", "fcFirmware"],
+  Test: ["linked", "cells", "loadCell", "notes"],
 } as const;
 type FilterKey = keyof typeof filterLabels;
 export type Filters = Partial<Record<FilterKey, string>>;

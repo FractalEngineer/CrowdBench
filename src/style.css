@@ -674,6 +674,9 @@ p a,
 .runs tr.picked {
   background: color-mix(in srgb, var(--accent) 5%, var(--surface));
 }
+.runs .selection-toggle:indeterminate {
+  accent-color: #8a8a8a;
+}
 .runs td:first-child,
 .runs th:first-child {
   position: sticky;
@@ -1178,6 +1181,7 @@ body.resizing-rows {
   flex: 1 1 0;
   min-height: 0;
   overflow: auto;
+  scroll-padding-top: 40px;
 }
 .runs thead th {
   position: sticky;

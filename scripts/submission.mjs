@@ -92,11 +92,14 @@ export function stage(body, issue) {
   const submittedBy = issue.user?.login;
   if (typeof submittedBy !== "string" || !submittedBy.trim())
     throw Error("Missing GitHub issue author.");
+  const submittedAt = issue.created_at;
+  if (typeof submittedAt !== "string" || Number.isNaN(Date.parse(submittedAt)))
+    throw Error("Missing submission date.");
   if (typeof record.escFirmware === "string")
     record.escFirmware = record.escFirmware.replaceAll('"', "");
   return {
     file: "runs/" + record.id + ".json",
-    body: JSON.stringify({ ...record, submittedBy }),
+    body: JSON.stringify({ ...record, submittedBy, submittedAt }),
   };
 }
 export function loadRun(issue, url = submissionSource(issue)) {

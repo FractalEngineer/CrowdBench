@@ -7,6 +7,7 @@ import {
   matches,
   fields,
   setupFields,
+  filterGroups,
   format,
 } from "./Setup";
 
@@ -46,6 +47,27 @@ test("only motor model, prop model and notes can be blank", () => {
     form.set(key, value);
   }
 });
+test("motor connection is required and backward-filled from diameter", () => {
+  const form = new FormData();
+  for (const [k, v] of Object.entries(setupValues(examples[0]))) form.set(k, v);
+  form.delete("motorConnection");
+  expect(() => readSetup(form)).toThrow();
+  form.set("motorConnection", "Solder");
+  expect(() => readSetup(form)).toThrow();
+  form.set("motorConnection", "Plugged");
+  expect(readSetup(form).motorConnection).toBe("Plugged");
+  expect(
+    restore({ ...examples[0], diameter: 8, motorConnection: undefined } as any)
+      .motorConnection,
+  ).toBe("Plugged");
+  expect(
+    restore({
+      ...examples[0],
+      diameter: 12,
+      motorConnection: undefined,
+    } as any).motorConnection,
+  ).toBe("Soldered");
+});
 test("mixed units filter together across multiple fields", () => {
   const e = { ...examples[0], prop: 127, propUnit: "mm" as const };
   expect(
@@ -66,4 +88,17 @@ test("propeller manufacturer precedes propeller measurements", () => {
   const fields = Object.keys(setupFields);
   expect(fields.indexOf("propBrand")).toBeLessThan(fields.indexOf("prop"));
   expect(fields.indexOf("propBrand")).toBeLessThan(fields.indexOf("pitch"));
+});
+test("filters put brand and model before measurements", () => {
+  expect(filterGroups.Motor.slice(0, 2)).toEqual(["motorBrand", "motor"]);
+  expect(filterGroups.Propeller.slice(0, 2)).toEqual([
+    "propBrand",
+    "propeller",
+  ]);
+  expect(filterGroups.Motor.indexOf("motorBrand")).toBeLessThan(
+    filterGroups.Motor.indexOf("diameter"),
+  );
+  expect(filterGroups.Motor.indexOf("motor")).toBeLessThan(
+    filterGroups.Motor.indexOf("kv"),
+  );
 });

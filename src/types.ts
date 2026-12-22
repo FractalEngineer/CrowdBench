@@ -28,6 +28,7 @@ export type Setup = {
   cells: number;
   esc: string;
   motorBrand: string;
+  motorConnection: "Plugged" | "Soldered";
   propBrand: string;
   escBrand: string;
   escFirmware: string;
@@ -42,7 +43,12 @@ export type Setup = {
   propeller: string;
   notes: string;
 };
-export type Entry = Log & Setup & { id: string; submittedBy?: string };
+export type Entry = Log &
+  Setup & {
+    id: string;
+    submittedBy?: string;
+    submittedAt?: string;
+  };
 export const library = () =>
   openDB("crowdbench", 1, {
     upgrade(db) {
@@ -265,9 +271,15 @@ export const examples: Entry[] = ["Freestyle", "Race", "Long range"].map(
       linked: i === 2 ? ("Yes" as const) : ("No" as const),
       loadCell: "HX711",
       motorBrand: ["T-Motor", "iFlight", "EMAX"][i],
+      motorConnection: "Soldered" as const,
       propBrand: ["Gemfan", "HQProp", "Gemfan"][i],
+      submittedAt: [
+        "2026-12-22T12:00:00Z",
+        "2026-12-21T12:00:00Z",
+        "2026-12-20T12:00:00Z",
+      ][i],
       escBrand: "SpeedyBee",
-      escFirmware: 'AM32 2.22',
+      escFirmware: "AM32 2.22",
       fcBrand: "SpeedyBee",
       fc: i === 2 ? "Bluejay 45A" : "F405",
       fcFirmware: "Betaflight 4.5",

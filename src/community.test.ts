@@ -5,6 +5,23 @@ import { format, stator, suggestions } from "./Setup";
 test("validate every repository record and keep IDs unique", () => {
   expect(new Set(community.map((e) => e.id)).size).toBe(community.length);
   expect(community.every((e) => !e.escFirmware.includes('"'))).toBe(true);
+  expect(
+    community
+      .filter((e) => e.diameter === 8)
+      .every((e) => e.motorConnection === "Plugged"),
+  ).toBe(true);
+  expect(
+    community
+      .filter((e) => e.diameter === 12)
+      .every((e) => e.motorConnection === "Soldered"),
+  ).toBe(true);
+  expect(
+    community.every(
+      (e) =>
+        typeof e.submittedAt === "string" &&
+        !Number.isNaN(Date.parse(e.submittedAt)),
+    ),
+  ).toBe(true);
 });
 test("accept valid repository records with current ESC firmware spelling", () => {
   const id = crypto.randomUUID();
@@ -13,9 +30,9 @@ test("accept valid repository records with current ESC firmware spelling", () =>
     id,
     escFirmware: "AM32 2.22",
   };
-  expect(
-    validateRecord(JSON.stringify(record), id + ".json").escFirmware,
-  ).toBe("AM32 2.22");
+  expect(validateRecord(JSON.stringify(record), id + ".json").escFirmware).toBe(
+    "AM32 2.22",
+  );
 });
 test("submission drops private metadata and rejects unknown fields", () => {
   const id = crypto.randomUUID();
@@ -23,10 +40,22 @@ test("submission drops private metadata and rejects unknown fields", () => {
   const file = id + ".json";
   expect(record).not.toHaveProperty("sourceId");
   expect(record).not.toHaveProperty("submittedBy");
+  expect(record).not.toHaveProperty("submittedAt");
   expect(() => validateRecord(JSON.stringify(record), file, true)).toThrow();
-  expect(
+  expect(() =>
     validateRecord(
       JSON.stringify({ ...record, submittedBy: "Pilot" }),
+      file,
+      true,
+    ),
+  ).toThrow("Missing submission date");
+  expect(
+    validateRecord(
+      JSON.stringify({
+        ...record,
+        submittedBy: "Pilot",
+        submittedAt: "2026-12-20T17:34:30Z",
+      }),
       file,
       true,
     ).submittedBy,
@@ -43,6 +72,12 @@ test("submission drops private metadata and rejects unknown fields", () => {
   ).toThrow();
   expect(() =>
     validateRecord(JSON.stringify({ ...record, loadCell: "" }), file),
+  ).toThrow();
+  expect(() =>
+    validateRecord(
+      JSON.stringify({ ...record, motorConnection: "Solder" }),
+      file,
+    ),
   ).toThrow();
 });
 test("format dimensions and deduplicate templates across units and spelling", () => {

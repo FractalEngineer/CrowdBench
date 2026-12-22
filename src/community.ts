@@ -32,9 +32,16 @@ export function validateRecord(
     throw Error("Invalid run name or file ID.");
   if (published && (typeof e.submittedBy !== "string" || !e.submittedBy.trim()))
     throw Error("Missing GitHub issue author.");
+  if (
+    published &&
+    (typeof e.submittedAt !== "string" ||
+      Number.isNaN(Date.parse(e.submittedAt)))
+  )
+    throw Error("Missing submission date.");
   const allowed = new Set([
     "id",
     "name",
+    "submittedAt",
     ...Object.keys(fields),
     "propUnit",
     "pitchUnit",
@@ -89,6 +96,7 @@ export function validateRecord(
     ...log,
     ...setup,
     submittedBy: published ? e.submittedBy : undefined,
+    submittedAt: published ? e.submittedAt : undefined,
     id: "public-" + e.id,
     info: "Community run",
   };

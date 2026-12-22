@@ -72,11 +72,12 @@ const columns = {
   peak: "Peak thrust (g)",
   amps: "Peak (A)",
   watts: "Peak (W)",
+  submittedAt: "Submitted date",
 };
 type Key = keyof typeof columns;
 const keys = Object.keys(columns) as Key[];
 const COMPARISON_HEIGHT_KEY = "crowdbench-comparison-height";
-const COLUMNS_KEY = "crowdbench-visible-columns";
+const COLUMNS_KEY = "crowdbench-visible-columns-v2";
 const DEFAULT_COMPARISON_HEIGHT = 464;
 const MIN_COMPARISON_HEIGHT = 360;
 const MIN_RUNS_HEIGHT = 220;
@@ -89,7 +90,7 @@ function initialColumns() {
   } catch {
     /* Ignore unavailable or malformed saved preferences. */
   }
-  return [...keys];
+  return keys.filter((key) => key !== "name");
 }
 function initialComparisonHeight() {
   try {
@@ -139,8 +140,8 @@ export default function App() {
     [expanded, expand] = useState(false);
   const activeCount = Object.values(filters).filter(Boolean).length;
   const [filter, search] = useState(""),
-    [sort, order] = useState<Key | null>(null),
-    [direction, reverse] = useState(1);
+    [sort, order] = useState<Key | null>("submittedAt"),
+    [direction, reverse] = useState(-1);
   const [metrics, show] = useState<Metric[]>([
     "throttle",
     "current",
@@ -155,6 +156,7 @@ export default function App() {
   const [workspaceHeight, setWorkspaceHeight] = useState(0);
   const fieldMenuRef = useRef<HTMLDivElement>(null);
   const workspaceRef = useRef<HTMLDivElement>(null);
+  const clearSelectionRef = useRef<HTMLInputElement>(null);
   const demo = ready && !entries.length;
   const data = demo ? examples : entries;
 
@@ -251,6 +253,10 @@ export default function App() {
       document.removeEventListener("keydown", key);
     };
   }, [fieldMenu]);
+  useEffect(() => {
+    if (clearSelectionRef.current)
+      clearSelectionRef.current.indeterminate = ids.length > 1;
+  }, [ids.length]);
   useEffect(() => {
     if (adding) return;
     const node = workspaceRef.current;
@@ -354,6 +360,18 @@ export default function App() {
           if (raw.id && raw.cells && raw.esc)
             Object.assign(log, setupValues(raw), {
               info: String(raw.info ?? ""),
+              motorConnection:
+                raw.motorConnection === "Plugged" ||
+                raw.motorConnection === "Soldered"
+                  ? raw.motorConnection
+                  : Number(raw.diameter) >= 12
+                    ? "Soldered"
+                    : "Plugged",
+              submittedAt:
+                typeof raw.submittedAt === "string" &&
+                !Number.isNaN(Date.parse(raw.submittedAt))
+                  ? raw.submittedAt
+                  : undefined,
             });
         }
         logs.push(log);
@@ -378,6 +396,11 @@ export default function App() {
       id: draft.id ?? crypto.randomUUID(),
       name: String(form.get("name")).trim(),
       esc: setup.esc.trim(),
+      submittedAt:
+        typeof draft.submittedAt === "string" &&
+        !Number.isNaN(Date.parse(draft.submittedAt))
+          ? draft.submittedAt
+          : new Date().toISOString(),
     };
     if (!entry.name || !entry.esc) throw Error("Enter a run name and ESC.");
     const db = await library();
@@ -851,7 +874,18 @@ export default function App() {
                     <table className="runs">
                       <thead>
                         <tr>
-                          <th></th>
+                          <th>
+                            <input
+                              ref={clearSelectionRef}
+                              className="selection-toggle"
+                              type="checkbox"
+                              aria-label="Clear selected runs"
+                              title="Clear the run selection"
+                              disabled={!ids.length}
+                              checked={ids.length > 0}
+                              onChange={() => select([])}
+                            />
+                          </th>
                           {visibleColumns.map((k) => (
                             <th key={k}>
                               <button
@@ -1016,6 +1050,12 @@ export default function App() {
                                       </>
                                     )}
                                   </div>
+                                ) : k === "submittedAt" ? (
+                                  e.submittedAt ? (
+                                    new Date(e.submittedAt).toLocaleDateString()
+                                  ) : (
+                                    "—"
+                                  )
                                 ) : k in fields ? (
                                   display(e, k as keyof typeof fields)
                                 ) : (

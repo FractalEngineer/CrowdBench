@@ -23,11 +23,19 @@ export async function issueDraft(
     .join(" ")
     .replace(/\s+/g, " ")
     .trim();
+  const propeller = [
+    entry.propBrand,
+    display(entry, "prop") + " × " + display(entry, "pitch"),
+  ]
+    .filter(Boolean)
+    .join(" ")
+    .replace(/\s+/g, " ")
+    .trim();
   const heading = [
     Array.from(motor).slice(0, 100).join(""),
     stator(entry),
     format("kv", String(entry.kv)) + " KV",
-    display(entry, "prop") + " × " + display(entry, "pitch"),
+    propeller,
     entry.cells + "S",
   ].join(" · ");
   const digest = await fingerprint(body);
@@ -59,7 +67,7 @@ export async function issueDraft(
   );
   if (attachment.length > maxLink)
     throw Error(
-      "Shorten the motor manufacturer or model to fit the GitHub issue title.",
+      "Shorten the motor or propeller manufacturer or model to fit the GitHub issue title.",
     );
   if (typeof CompressionStream !== "undefined" && body.length <= 2000000) {
     const stream = new Blob([body])

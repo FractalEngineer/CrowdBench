@@ -46,6 +46,7 @@ import {
   type Entry,
   type Log,
 } from "./types";
+import { summarizeRun } from "./summary";
 
 import {
   SetupFields,
@@ -69,15 +70,16 @@ const columns = {
   status: "Status",
   name: "Run",
   ...fields,
-  peak: "Peak thrust (g)",
-  amps: "Peak (A)",
-  watts: "Peak (W)",
+  peak: "Sustained thrust (g)",
+  amps: "Current @ hold (A)",
+  watts: "Power @ hold (W)",
+  eff: "Efficiency @ hold (g/W)",
   submittedAt: "Submitted date",
 };
 type Key = keyof typeof columns;
 const keys = Object.keys(columns) as Key[];
 const COMPARISON_HEIGHT_KEY = "crowdbench-comparison-height";
-const COLUMNS_KEY = "crowdbench-visible-columns-v2";
+const COLUMNS_KEY = "crowdbench-visible-columns-v3";
 const DEFAULT_COMPARISON_HEIGHT = 464;
 const MIN_COMPARISON_HEIGHT = 360;
 const MIN_RUNS_HEIGHT = 220;
@@ -101,14 +103,6 @@ function initialComparisonHeight() {
     /* Ignore unavailable or malformed saved preferences. */
   }
   return DEFAULT_COMPARISON_HEIGHT;
-}
-function peak(log: Log, key: "thrustG" | "current" | "power") {
-  return log.samples
-    .reduce<number | undefined>(
-      (v, s) => (s[key] == null ? v : Math.max(v ?? -Infinity, s[key])),
-      undefined,
-    )
-    ?.toFixed(1);
 }
 function download(entry: Entry) {
   const a = document.createElement("a");
@@ -162,12 +156,16 @@ export default function App() {
 
   const rows = useMemo(
     () =>
-      libraryRows(data, demo).map((e) => ({
-        ...e,
-        peak: peak(e, "thrustG"),
-        amps: peak(e, "current"),
-        watts: peak(e, "power"),
-      })),
+      libraryRows(data, demo).map((e) => {
+        const summary = summarizeRun(e);
+        return {
+          ...e,
+          peak: summary.thrustG?.toFixed(1),
+          amps: summary.current?.toFixed(1),
+          watts: summary.power?.toFixed(1),
+          eff: summary.efficiency?.toFixed(1),
+        };
+      }),
     [data, demo],
   );
   const selected = ids.flatMap((id) => rows.filter((e) => e.id === id));

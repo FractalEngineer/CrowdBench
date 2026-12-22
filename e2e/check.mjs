@@ -53,14 +53,16 @@ try {
   await expect(fieldMenu.getByLabel("Show Run field")).not.toBeChecked();
   await expect(fieldMenu.getByLabel("Show Submitted date field")).toBeChecked();
   await expect(
-    fieldMenu.getByLabel("Show Peak thrust (g) field"),
+    fieldMenu.getByLabel("Show Sustained thrust (g) field"),
   ).toBeChecked();
-  await fieldMenu.getByLabel("Show Peak thrust (g) field").uncheck();
-  await expect(p.locator(".runs thead")).not.toContainText("Peak thrust (g)");
+  await fieldMenu.getByLabel("Show Sustained thrust (g) field").uncheck();
+  await expect(p.locator(".runs thead")).not.toContainText(
+    "Sustained thrust (g)",
+  );
   await fieldMenu
     .getByRole("button", { name: "Show all", exact: true })
     .click();
-  await expect(p.locator(".runs thead")).toContainText("Peak thrust (g)");
+  await expect(p.locator(".runs thead")).toContainText("Sustained thrust (g)");
   await expect(p.locator(".runs thead")).toContainText("Run");
   await click("Fields");
   const comparison = p.locator(".comparison-panel");
@@ -127,7 +129,14 @@ try {
           id: "1",
           startedAt: new Date().toISOString(),
           state: "complete",
-          profile: { name: "Test" },
+          timing: "profile-synchronous-v1",
+          profile: {
+            name: "Test",
+            points: [
+              { timeMs: 0, throttle: 0 },
+              { timeMs: 100, throttle: 20 },
+            ],
+          },
           notes: "Saved",
           sampleCount: 2,
         });
@@ -135,8 +144,26 @@ try {
           runId: "1",
           start: 0,
           samples: [
-            { t: 0, throttle: 0, thrustG: 0 },
-            { t: 100, throttle: 20, thrustG: 20 },
+            {
+              t: 0,
+              throttle: 0,
+              commandTimeMs: 0,
+              latencyMs: 10,
+              batteryTimeMs: 2,
+              motorTelemetryTimeMs: 3,
+              hxTimeMs: 4,
+              thrustG: 0,
+            },
+            {
+              t: 100,
+              throttle: 20,
+              commandTimeMs: 100,
+              latencyMs: 12,
+              batteryTimeMs: 90,
+              motorTelemetryTimeMs: 95,
+              hxTimeMs: 96,
+              thrustG: 20,
+            },
           ],
         });
         tx.oncomplete = () => {

@@ -105,20 +105,49 @@ test("old records match only when every measurement matches", () => {
   b[3].current = 100;
   expect(sameTrace(a, b)).toBe(false);
 });
-test("preserves playback timing and rejects impossible command times", () => {
-  const id = crypto.randomUUID();
-  const record = recordFor({
-    ...examples[0],
-    id,
-    timing: "profile-monotonic-v1",
-    samples: [
-      { t: 0, throttle: 5, commandTimeMs: 0, latencyMs: 32 },
-      { t: 50, throttle: 5, commandTimeMs: 40, latencyMs: 30 },
-    ],
-  });
-  const read = () => validateRecord(JSON.stringify(record), id + ".json");
-  expect(read().timing).toBe(record.timing);
-  expect(read().samples[1]).toMatchObject(record.samples[1]);
-  record.samples[1].commandTimeMs = 51;
-  expect(read).toThrow();
+test("preserves playback timing, source timestamps and recording profile", () => {
+  for (const timing of [
+    "profile-monotonic-v1",
+    "profile-synchronous-v1",
+  ] as const) {
+    const id = crypto.randomUUID();
+    const profile = {
+      points: [
+        { timeMs: 0, throttle: 5 },
+        { timeMs: 100, throttle: 5 },
+      ],
+    };
+    const record = recordFor({
+      ...examples[0],
+      id,
+      timing,
+      profile,
+      samples: [
+        {
+          t: 0,
+          throttle: 5,
+          commandTimeMs: 0,
+          latencyMs: 32,
+          batteryTimeMs: 10,
+          motorTelemetryTimeMs: 12,
+          hxTimeMs: 14,
+          escTelemetryInvalidPct: [0],
+          escTelemetryRejected: [0],
+        },
+        { t: 50, throttle: 5, commandTimeMs: 40, latencyMs: 30 },
+      ],
+    });
+    const read = () => validateRecord(JSON.stringify(record), id + ".json");
+    expect(read().timing).toBe(timing);
+    expect(read().profile).toEqual(profile);
+    expect(read().samples[0]).toMatchObject({
+      batteryTimeMs: 10,
+      motorTelemetryTimeMs: 12,
+      hxTimeMs: 14,
+      escTelemetryInvalidPct: [0],
+      escTelemetryRejected: [0],
+    });
+    record.samples[1].commandTimeMs = 51;
+    expect(read).toThrow();
+  }
 });

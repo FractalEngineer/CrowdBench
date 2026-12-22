@@ -14,6 +14,7 @@ export function recordFor(e: Entry) {
     ...setup,
     selected: e.motors,
     timing: e.timing,
+    profile: e.profile,
     samples: e.samples,
   };
 }
@@ -47,6 +48,7 @@ export function validateRecord(
     "pitchUnit",
     "selected",
     "timing",
+    "profile",
     "samples",
   ]);
   if (Object.keys(e).some((k) => !allowed.has(k)))
@@ -80,11 +82,16 @@ export function validateRecord(
     "throttle",
     "commandTimeMs",
     "latencyMs",
+    "batteryTimeMs",
+    "motorTelemetryTimeMs",
+    "hxTimeMs",
     "voltage",
     "current",
     "power",
     "rpm",
     "escTemperature",
+    "escTelemetryInvalidPct",
+    "escTelemetryRejected",
     "thrustG",
   ]);
   for (const sample of e.samples)

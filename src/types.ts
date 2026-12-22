@@ -1,19 +1,29 @@
 import { openDB } from "idb";
+export type ProfilePoint = {
+  timeMs: number;
+  throttle: number;
+};
 export type Sample = {
   t: number;
   throttle: number;
   commandTimeMs?: number;
   latencyMs?: number;
+  batteryTimeMs?: number;
+  motorTelemetryTimeMs?: number;
+  hxTimeMs?: number;
   voltage?: number;
   current?: number;
   power?: number;
   thrustG?: number;
-  rpm?: number[];
-  escTemperature?: number[];
+  rpm?: (number | undefined)[];
+  escTemperature?: (number | undefined)[];
+  escTelemetryInvalidPct?: (number | undefined)[];
+  escTelemetryRejected?: (number | undefined)[];
 };
 export type Log = {
   sourceId?: string;
-  timing?: "profile-monotonic-v1";
+  timing?: "profile-monotonic-v1" | "profile-synchronous-v1";
+  profile?: { points: ProfilePoint[] };
   name: string;
   samples: Sample[];
   motors: number[];
@@ -66,17 +76,27 @@ function csv(text: string) {
       const field = (name: string) => values[keys.indexOf(name)]?.trim();
       const num = (name: string) =>
         field(name) ? Number(field(name)) : undefined;
-      const array = (name: string) => field(name)?.split(";").map(Number);
+      const array = (name: string) => {
+        const raw = field(name);
+        return raw
+          ? raw.split(";").map((v) => (v ? Number(v) : undefined))
+          : undefined;
+      };
       return {
         t: num("time_ms"),
         throttle: num("throttle_pct"),
         commandTimeMs: num("command_time_ms"),
         latencyMs: num("latency_ms"),
+        batteryTimeMs: num("battery_time_ms"),
+        motorTelemetryTimeMs: num("motor_telemetry_time_ms"),
+        hxTimeMs: num("hx_time_ms"),
         voltage: num("voltage_V"),
         current: num("current_A"),
         power: num("power_W"),
         rpm: array("rpm"),
         escTemperature: array("esc_temperature_C"),
+        escTelemetryInvalidPct: array("esc_telemetry_invalid_pct"),
+        escTelemetryRejected: array("esc_telemetry_rejected"),
         thrustG: num("thrust_g"),
       };
     }),
@@ -88,6 +108,30 @@ export function parse(text: string, name: string) {
     name.replace(/\.(csv|json)$/i, ""),
   );
 }
+function profileFor(run: any) {
+  const points = run?.profile?.points;
+  if (points === undefined) return undefined;
+  if (!Array.isArray(points) || points.length < 2 || points.length > 500)
+    throw Error("Invalid recording profile.");
+  let last = 0;
+  const normalized = points.map((point: any) => {
+    if (
+      !point ||
+      !Number.isFinite(point.timeMs) ||
+      point.timeMs < last ||
+      point.timeMs > 3600000 ||
+      !Number.isFinite(point.throttle) ||
+      point.throttle < 0 ||
+      point.throttle > 100
+    )
+      throw Error("Invalid recording profile.");
+    last = point.timeMs;
+    return { timeMs: point.timeMs, throttle: point.throttle };
+  });
+  if (normalized[0].timeMs !== 0 || last < 100)
+    throw Error("Invalid recording profile.");
+  return { points: normalized };
+}
 export function normalize(run: any, name: string): Log {
   if (
     !Array.isArray(run?.samples) ||
@@ -95,7 +139,10 @@ export function normalize(run: any, name: string): Log {
     run.samples.length > 200000
   )
     throw Error("A run needs 2–200,000 samples.");
-  if (run.timing !== undefined && run.timing !== "profile-monotonic-v1")
+  if (
+    run.timing !== undefined &&
+    !["profile-monotonic-v1", "profile-synchronous-v1"].includes(run.timing)
+  )
     throw Error("Unknown recording clock.");
   let lastCommand = 0;
   let last = 0,
@@ -114,6 +161,9 @@ export function normalize(run: any, name: string): Log {
           s.commandTimeMs > s.t)) ||
       (s.latencyMs !== undefined &&
         (!Number.isFinite(s.latencyMs) || s.latencyMs < 0)) ||
+      [s.batteryTimeMs, s.motorTelemetryTimeMs, s.hxTimeMs].some(
+        (v) => v != null && (!Number.isFinite(v) || v < 0),
+      ) ||
       !Number.isFinite(s.throttle) ||
       s.throttle < 0 ||
       s.throttle > 100 ||
@@ -123,7 +173,20 @@ export function normalize(run: any, name: string): Log {
       [s.rpm, s.escTemperature].some(
         (a) =>
           a != null &&
-          (!Array.isArray(a) || a.length > 8 || !a.every(Number.isFinite)),
+          (!Array.isArray(a) ||
+            a.length > 8 ||
+            !a.every((v) => v == null || Number.isFinite(v))),
+      ) ||
+      [s.escTelemetryInvalidPct, s.escTelemetryRejected].some(
+        (a, index) =>
+          a != null &&
+          (!Array.isArray(a) ||
+            a.length > 8 ||
+            !a.every(
+              (v) =>
+                v == null ||
+                (Number.isInteger(v) && v >= 0 && v <= (index ? 15 : 10000)),
+            )),
       )
     )
       throw Error("Invalid measurement at sample " + (i + 1));
@@ -135,6 +198,9 @@ export function normalize(run: any, name: string): Log {
       throttle: s.throttle,
       commandTimeMs: s.commandTimeMs,
       latencyMs: s.latencyMs,
+      batteryTimeMs: s.batteryTimeMs ?? undefined,
+      motorTelemetryTimeMs: s.motorTelemetryTimeMs ?? undefined,
+      hxTimeMs: s.hxTimeMs ?? undefined,
       voltage: s.voltage ?? undefined,
       current: s.current ?? undefined,
       power:
@@ -143,8 +209,16 @@ export function normalize(run: any, name: string): Log {
           ? s.current * s.voltage
           : undefined),
       thrustG: s.thrustG ?? undefined,
-      rpm: s.rpm ?? undefined,
-      escTemperature: s.escTemperature ?? undefined,
+      rpm: s.rpm?.map((v: number | undefined) => v ?? undefined),
+      escTemperature: s.escTemperature?.map(
+        (v: number | undefined) => v ?? undefined,
+      ),
+      escTelemetryInvalidPct: s.escTelemetryInvalidPct?.map(
+        (v: number | undefined) => v ?? undefined,
+      ),
+      escTelemetryRejected: s.escTelemetryRejected?.map(
+        (v: number | undefined) => v ?? undefined,
+      ),
     };
   });
   const motors = Array.from({ length: count }, (_, i) => i).filter(
@@ -155,6 +229,7 @@ export function normalize(run: any, name: string): Log {
   );
   return {
     timing: run.timing,
+    profile: profileFor(run),
     sourceId:
       typeof run.sourceId === "string"
         ? run.sourceId
@@ -186,8 +261,13 @@ export function sameTrace(a: Sample[], b: Sample[]) {
         s.current === t.current &&
         s.power === t.power &&
         s.thrustG === t.thrustG &&
+        s.batteryTimeMs === t.batteryTimeMs &&
+        s.motorTelemetryTimeMs === t.motorTelemetryTimeMs &&
+        s.hxTimeMs === t.hxTimeMs &&
         String(s.rpm) === String(t.rpm) &&
-        String(s.escTemperature) === String(t.escTemperature)
+        String(s.escTemperature) === String(t.escTemperature) &&
+        String(s.escTelemetryInvalidPct) === String(t.escTelemetryInvalidPct) &&
+        String(s.escTelemetryRejected) === String(t.escTelemetryRejected)
       );
     })
   );

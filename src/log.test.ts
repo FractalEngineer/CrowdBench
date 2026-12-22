@@ -11,6 +11,23 @@ test("BetaBench quoted CSV and calculated power", () => {
     thrustG: 207,
   });
   expect(r.samples[0].voltage).toBeUndefined();
+  expect(r.samples[0].rpm).toBeUndefined();
+});
+test("BetaBench CSV keeps source times and ESC telemetry quality", () => {
+  const r = parse(
+    "time_ms,throttle_pct,rpm,battery_time_ms,motor_telemetry_time_ms,hx_time_ms,esc_telemetry_invalid_pct,esc_telemetry_rejected\n" +
+      "0,0,0;;;0,20,30,40,0;500;0;0,4;0;0;0\n" +
+      "50,60,0;1200;;,70,80,90,0;0;0;0,1;0;0;0",
+    "run.csv",
+  );
+  expect(r.samples[0]).toMatchObject({
+    batteryTimeMs: 20,
+    motorTelemetryTimeMs: 30,
+    hxTimeMs: 40,
+    escTelemetryInvalidPct: [0, 500, 0, 0],
+    escTelemetryRejected: [4, 0, 0, 0],
+  });
+  expect(r.samples[1].rpm).toEqual([0, 1200, undefined, undefined]);
 });
 test("JSON motor selection and names", () => {
   const r = parse(
@@ -27,10 +44,68 @@ test("JSON motor selection and names", () => {
   expect(r.motors).toEqual([1]);
   expect(r.name).toBe("run");
 });
+test("imports synchronous BetaBench runs and their recording profile", () => {
+  const profile = {
+    version: 2,
+    points: [
+      { timeMs: 0, throttle: 0 },
+      { timeMs: 22000, throttle: 100 },
+      { timeMs: 24000, throttle: 100 },
+      { timeMs: 26000, throttle: 0 },
+    ],
+  };
+  const r = parse(
+    JSON.stringify({
+      id: "run-1",
+      timing: "profile-synchronous-v1",
+      profile,
+      selected: [1],
+      samples: [
+        {
+          t: 0,
+          throttle: 100,
+          commandTimeMs: 0,
+          latencyMs: 50,
+          batteryTimeMs: 10,
+          motorTelemetryTimeMs: 20,
+          hxTimeMs: 30,
+          rpm: [0, undefined, 0, 0],
+          escTelemetryInvalidPct: [0, 500, 0, 0],
+          escTelemetryRejected: [0, 4, 0, 0],
+        },
+        {
+          t: 50,
+          throttle: 100,
+          commandTimeMs: 50,
+          latencyMs: 60,
+        },
+      ],
+    }),
+    "run.json",
+  );
+  expect(r.timing).toBe("profile-synchronous-v1");
+  expect(r.profile?.points).toEqual(profile.points);
+  expect(r.motors).toEqual([1]);
+  expect(r.samples[0]).toMatchObject({
+    batteryTimeMs: 10,
+    motorTelemetryTimeMs: 20,
+    hxTimeMs: 30,
+    rpm: [0, undefined, 0, 0],
+    escTelemetryInvalidPct: [0, 500, 0, 0],
+    escTelemetryRejected: [0, 4, 0, 0],
+  });
+});
 test("rejects malformed or unordered logs", () => {
   for (const input of [
     "time_ms,throttle_pct\n5,0\n1,2",
     "time_ms,throttle_pct\n0,0\n1,101",
+    JSON.stringify({
+      timing: "profile-future-v9",
+      samples: [
+        { t: 0, throttle: 0 },
+        { t: 1, throttle: 0 },
+      ],
+    }),
     "{}",
     "foo",
   ])

@@ -73,11 +73,78 @@ export type ChartSeries = {
   notes?: string;
   samples: Sample[];
   motors?: number[];
+  _efficiency?: (number | undefined)[];
 };
 const seriesLabel = (series: ChartSeries) =>
   series.notes?.trim() || series.name;
 const metricUnit = (key: Metric, unit: LoadUnit) =>
   key === "thrustG" ? unit : metrics[key].unit;
+const EFFICIENCY_WINDOW_MS = 400;
+const EFFICIENCY_GATE_START_W = 0.5;
+const EFFICIENCY_GATE_FULL_W = 2;
+function smoothstep(start: number, end: number, value: number) {
+  const t = Math.max(0, Math.min(1, (value - start) / (end - start)));
+  return t * t * (3 - 2 * t);
+}
+export function chartEfficiency(
+  sample: { thrustG?: number; power?: number } | undefined,
+) {
+  if (!sample || sample.thrustG === undefined || sample.power === undefined)
+    return undefined;
+  if (!(sample.power > 0)) return 0;
+  // Fade low-power samples in instead of stepping at a hard cutoff. The
+  // current meter quantizes in 0.01 A steps, so a hard threshold makes the
+  // efficiency trace jump from zero to several g/W in one sample.
+  const gate = smoothstep(
+    EFFICIENCY_GATE_START_W,
+    EFFICIENCY_GATE_FULL_W,
+    sample.power,
+  );
+  return (Math.max(0, sample.thrustG) / sample.power) * gate;
+}
+export function efficiencySeries(samples: Sample[]) {
+  const raw = samples.map(chartEfficiency);
+  const times = samples.map((sample) => metricTimeMs(sample, "efficiency"));
+  const order = samples
+    .map((_, index) => index)
+    .sort((a, b) => times[a] - times[b]);
+  const sortedTimes = order.map((index) => times[index]);
+  const counts = new Array<number>(samples.length + 1).fill(0);
+  const sums = new Array<number>(samples.length + 1).fill(0);
+  for (let i = 0; i < order.length; i++) {
+    const value = raw[order[i]];
+    counts[i + 1] = counts[i] + (value === undefined ? 0 : 1);
+    sums[i + 1] = sums[i] + (value ?? 0);
+  }
+  const lower = (value: number) => {
+    let low = 0;
+    let high = sortedTimes.length;
+    while (low < high) {
+      const middle = (low + high) >> 1;
+      if (sortedTimes[middle] < value) low = middle + 1;
+      else high = middle;
+    }
+    return low;
+  };
+  const upper = (value: number) => {
+    let low = 0;
+    let high = sortedTimes.length;
+    while (low < high) {
+      const middle = (low + high) >> 1;
+      if (sortedTimes[middle] <= value) low = middle + 1;
+      else high = middle;
+    }
+    return low;
+  };
+  const half = EFFICIENCY_WINDOW_MS / 2;
+  return samples.map((_, index) => {
+    const time = times[index];
+    const start = lower(time - half);
+    const end = upper(time + half);
+    const count = counts[end] - counts[start];
+    return count ? (sums[end] - sums[start]) / count : undefined;
+  });
+}
 function measurementValue(
   sample: Sample | undefined,
   key: Metric,
@@ -95,13 +162,7 @@ function measurementValue(
       sample.thrustG === undefined
         ? undefined
         : sample.thrustG * loadUnits[unit].factor;
-  else if (key === "efficiency")
-    value =
-      sample.thrustG !== undefined &&
-      sample.power !== undefined &&
-      sample.power > 0
-        ? sample.thrustG / sample.power
-        : undefined;
+  else if (key === "efficiency") value = chartEfficiency(sample);
   else if (key === "rpm") value = sample.rpm?.[motor ?? -1];
   else value = sample.escTemperature?.[motor ?? -1];
   return value !== undefined && Number.isFinite(value) ? value : undefined;
@@ -115,18 +176,21 @@ export function metricTimeMs(sample: Sample, key: Metric) {
   return sample.t;
 }
 function interpolatedValue(
-  samples: Sample[],
+  series: ChartSeries,
   timeMs: number,
   key: Metric,
   motor: number | undefined,
   unit: LoadUnit,
 ) {
+  const samples = series.samples;
   if (!samples.length) return undefined;
   const timeAt = (index: number) => metricTimeMs(samples[index], key);
-  if (timeMs <= timeAt(0))
-    return measurementValue(samples[0], key, motor, unit);
-  if (timeMs >= timeAt(samples.length - 1))
-    return measurementValue(samples.at(-1), key, motor, unit);
+  const valueAt = (index: number) =>
+    key === "efficiency" && series._efficiency
+      ? series._efficiency[index]
+      : measurementValue(samples[index], key, motor, unit);
+  if (timeMs <= timeAt(0)) return valueAt(0);
+  if (timeMs >= timeAt(samples.length - 1)) return valueAt(samples.length - 1);
   let low = 0;
   let high = samples.length - 1;
   while (low < high) {
@@ -134,10 +198,8 @@ function interpolatedValue(
     if (timeAt(middle) < timeMs) low = middle + 1;
     else high = middle;
   }
-  const after = samples[low];
-  const before = samples[low - 1];
-  const start = measurementValue(before, key, motor, unit);
-  const end = measurementValue(after, key, motor, unit);
+  const start = valueAt(low - 1);
+  const end = valueAt(low);
   if (start === undefined || end === undefined) return undefined;
   const startTime = timeAt(low - 1);
   const endTime = timeAt(low);
@@ -204,7 +266,7 @@ function ChartTooltip({
     .map((row) => ({
       ...row,
       values: series.map((s) =>
-        interpolatedValue(s.samples, timeMs, row.metric, row.motor, unit),
+        interpolatedValue(s, timeMs, row.metric, row.motor, unit),
       ),
     }))
     .filter((row) => row.values.some((value) => value !== undefined));
@@ -316,10 +378,14 @@ export function MeasurementsChart({
   selected: Metric[];
   unit: LoadUnit;
 }) {
+  const renderedSeries = series.map((item) => ({
+    ...item,
+    _efficiency: efficiencySeries(item.samples),
+  }));
   const active = metricOrder.filter(
     (key) =>
       selected.includes(key) &&
-      (!isMotorMetric(key) || series.some((s) => s.motors?.length)),
+      (!isMotorMetric(key) || renderedSeries.some((s) => s.motors?.length)),
   );
   const motorMetrics = active.filter(isMotorMetric);
   const units = active.reduce<
@@ -333,7 +399,7 @@ export function MeasurementsChart({
   }, []);
   return (
     <div className="chart">
-      {series.some((s) => s.samples.length) ? (
+      {renderedSeries.some((s) => s.samples.length) ? (
         <ResponsiveContainer width="100%" height="100%">
           <LineChart margin={{ top: 12, right: 8, bottom: 4, left: 8 }}>
             <CartesianGrid
@@ -374,7 +440,7 @@ export function MeasurementsChart({
             <Tooltip
               content={
                 <ChartTooltip
-                  series={series}
+                  series={renderedSeries}
                   activeMetrics={active}
                   unit={unit}
                 />
@@ -383,27 +449,23 @@ export function MeasurementsChart({
               wrapperStyle={{ zIndex: 5, pointerEvents: "none" }}
               isAnimationActive={false}
             />
-            {series.flatMap((s, index) => {
-              const points = s.samples
-                .filter(
-                  (_, i, a) =>
-                    i === a.length - 1 ||
-                    i % Math.max(1, Math.ceil(a.length / 1000)) === 0,
-                )
-                .map((q) => ({
-                  ...q,
-                  seconds: q.t / 1000,
-                  thrustG:
-                    q.thrustG === undefined
-                      ? undefined
-                      : q.thrustG * loadUnits[unit].factor,
-                  efficiency:
-                    q.thrustG !== undefined &&
-                    q.power !== undefined &&
-                    q.power > 0
-                      ? q.thrustG / q.power
-                      : undefined,
-                }));
+            {renderedSeries.flatMap((s, index) => {
+              const stride = Math.max(1, Math.ceil(s.samples.length / 1000));
+              const points = s.samples.flatMap((q, sampleIndex) =>
+                sampleIndex % stride && sampleIndex !== s.samples.length - 1
+                  ? []
+                  : [
+                      {
+                        ...q,
+                        seconds: q.t / 1000,
+                        thrustG:
+                          q.thrustG === undefined
+                            ? undefined
+                            : q.thrustG * loadUnits[unit].factor,
+                        efficiency: s._efficiency?.[sampleIndex],
+                      },
+                    ],
+              );
               const linePoints = (key: Metric) =>
                 points.map((point) => ({
                   ...point,

@@ -28,16 +28,144 @@ export function sourceTimeMs(sample: Sample, clock: SourceClock) {
   if (clock === "hx") return sample.hxTimeMs ?? sample.t;
   return sample.t;
 }
-export const LEGACY_HX_TIME_OFFSET_MS = 50;
+export const LEGACY_HX_FALLBACK_OFFSET_MS = 50;
+const LEGACY_HX_MAX_OFFSET_MS = 300;
+const LEGACY_RISE_PRE_MS = 400;
+const LEGACY_RISE_POST_MS = 1600;
+const LEGACY_RISE_TAIL_MS = 400;
+const MIN_THROTTLE_STEP = 10;
+const MIN_CURRENT_RISE = 0.1;
+const MIN_THRUST_RISE = 1;
+type RiseKey = "current" | "thrustG";
+type RiseProfile = {
+  before: Sample[];
+  after: Array<{ sample: Sample; value: number }>;
+  baseline: number;
+  plateau: number;
+};
+function finiteMeasurement(sample: Sample, key: RiseKey) {
+  const value = sample[key];
+  return typeof value === "number" && Number.isFinite(value)
+    ? value
+    : undefined;
+}
+function averageValues(values: number[]) {
+  return values.reduce((sum, value) => sum + value, 0) / values.length;
+}
+function riseProfile(
+  samples: Sample[],
+  key: RiseKey,
+  startMs: number,
+): RiseProfile | undefined {
+  let first = 0;
+  while (first < samples.length && samples[first].t < startMs) first++;
+  if (!first || first >= samples.length) return undefined;
+  const before: Sample[] = [];
+  const beforeValues: number[] = [];
+  for (
+    let i = first - 1;
+    i >= 0 && samples[i].t >= startMs - LEGACY_RISE_PRE_MS;
+    i--
+  ) {
+    const value = finiteMeasurement(samples[i], key);
+    if (value !== undefined) {
+      before.push(samples[i]);
+      beforeValues.push(value);
+    }
+  }
+  const post: Array<{ sample: Sample; value: number }> = [];
+  const tail: number[] = [];
+  for (
+    let i = first;
+    i < samples.length && samples[i].t <= startMs + LEGACY_RISE_POST_MS;
+    i++
+  ) {
+    const value = finiteMeasurement(samples[i], key);
+    if (value === undefined) continue;
+    post.push({ sample: samples[i], value });
+    if (samples[i].t >= startMs + LEGACY_RISE_POST_MS - LEGACY_RISE_TAIL_MS)
+      tail.push(value);
+  }
+  if (!beforeValues.length || !post.length || !tail.length) return undefined;
+  const baseline = averageValues(beforeValues);
+  const plateau = averageValues(tail);
+  const minimumRise = key === "current" ? MIN_CURRENT_RISE : MIN_THRUST_RISE;
+  if (plateau - baseline < minimumRise) return undefined;
+  return { before, after: post, baseline, plateau };
+}
+function riseCrossingMs(profile: RiseProfile, key: RiseKey) {
+  const target = profile.baseline + (profile.plateau - profile.baseline) / 2;
+  let previous: { time: number; value: number } | undefined;
+  for (let i = profile.before.length - 1; i >= 0; i--) {
+    const value = finiteMeasurement(profile.before[i], key);
+    if (value !== undefined) {
+      previous = { time: profile.before[i].t, value };
+      break;
+    }
+  }
+  if (!previous) return undefined;
+  for (const next of profile.after) {
+    if (next.value >= target) {
+      if (next.sample.t === previous.time || next.value === previous.value)
+        return next.sample.t;
+      return (
+        next.sample.t -
+        ((next.sample.t - previous.time) * (next.value - target)) /
+          (next.value - previous.value)
+      );
+    }
+    previous = { time: next.sample.t, value: next.value };
+  }
+  return profile.after.at(-1)!.sample.t;
+}
+function safeHxOffsetMs(profile: RiseProfile, startMs: number) {
+  const noise = Math.max(
+    ...profile.before.map((sample) => {
+      const value = finiteMeasurement(sample, "thrustG") ?? profile.baseline;
+      return Math.abs(value - profile.baseline);
+    }),
+  );
+  const threshold =
+    profile.baseline +
+    Math.max(0.5, noise * 2, (profile.plateau - profile.baseline) * 0.05);
+  const firstRise = profile.after.findIndex((entry) => entry.value > threshold);
+  if (firstRise < 0) return LEGACY_HX_MAX_OFFSET_MS;
+  if (firstRise === 0) return 0;
+  return Math.max(0, profile.after[firstRise - 1].sample.t - startMs);
+}
+function legacyHxOffsetMs(samples: Sample[]) {
+  const lags: number[] = [];
+  let safeOffset = LEGACY_HX_MAX_OFFSET_MS;
+  for (let i = 1; i < samples.length; i++) {
+    if (samples[i].throttle - samples[i - 1].throttle <= MIN_THROTTLE_STEP)
+      continue;
+    const startMs = samples[i].t;
+    const current = riseProfile(samples, "current", startMs);
+    const thrust = riseProfile(samples, "thrustG", startMs);
+    if (current && thrust) {
+      const currentAt = riseCrossingMs(current, "current");
+      const thrustAt = riseCrossingMs(thrust, "thrustG");
+      if (currentAt !== undefined && thrustAt !== undefined)
+        lags.push(thrustAt - currentAt);
+    }
+    if (thrust)
+      safeOffset = Math.min(safeOffset, safeHxOffsetMs(thrust, startMs));
+  }
+  if (!lags.length) return LEGACY_HX_FALLBACK_OFFSET_MS;
+  const meanLag = averageValues(lags);
+  return Math.max(0, Math.min(LEGACY_HX_MAX_OFFSET_MS, meanLag, safeOffset));
+}
 export function backfillLegacyHxTimeline(samples: Sample[]) {
   if (
     !samples.some((sample) => sample.hxTimeMs !== undefined) &&
     samples.some((sample) => sample.thrustG !== undefined)
-  )
+  ) {
+    const offsetMs = legacyHxOffsetMs(samples);
     return samples.map((sample) => ({
       ...sample,
-      hxTimeMs: Math.max(0, sample.t - LEGACY_HX_TIME_OFFSET_MS),
+      hxTimeMs: Math.max(0, sample.t - offsetMs),
     }));
+  }
   return samples;
 }
 export type Log = {

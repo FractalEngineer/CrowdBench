@@ -63,6 +63,7 @@ describe("chart efficiency", () => {
     ].map(([t, thrustG, power]) => ({
       ...sample,
       t,
+      batteryTimeMs: t,
       hxTimeMs: t,
       thrustG,
       power,
@@ -70,5 +71,26 @@ describe("chart efficiency", () => {
     const values = efficiencySeries(points);
     expect(values[2]).toBeCloseTo((0 + 0 + 6 + 5 + 6 + 0) / 6, 6);
     expect(values[2]).toBeLessThan(6);
+  });
+  it("pairs thrust with power interpolated at the load-cell timestamp", () => {
+    const points: Sample[] = [
+      {
+        t: 0,
+        batteryTimeMs: 0,
+        hxTimeMs: 0,
+        throttle: 0,
+        thrustG: 0,
+        power: 10,
+      },
+      {
+        t: 500,
+        batteryTimeMs: 500,
+        hxTimeMs: 250,
+        throttle: 50,
+        thrustG: 15,
+        power: 50,
+      },
+    ];
+    expect(efficiencySeries(points)[1]).toBeCloseTo(15 / 30, 6);
   });
 });

@@ -108,8 +108,18 @@ export function chartEfficiency(
   return (Math.max(0, sample.thrustG) / sample.power) * gate;
 }
 export function efficiencySeries(samples: Sample[]) {
-  const raw = samples.map(chartEfficiency);
+  const powerSeries: ChartSeries = { id: "", name: "", samples };
   const times = samples.map((sample) => metricTimeMs(sample, "efficiency"));
+  const raw = samples.map((sample, index) => {
+    const power = interpolatedValue(
+      powerSeries,
+      times[index],
+      "power",
+      undefined,
+      "g",
+    );
+    return chartEfficiency({ thrustG: sample.thrustG, power });
+  });
   const order = samples
     .map((_, index) => index)
     .sort((a, b) => times[a] - times[b]);

@@ -13,7 +13,7 @@ test("BetaBench quoted CSV and calculated power", () => {
   expect(r.samples[0].voltage).toBeUndefined();
   expect(r.samples[0].rpm).toBeUndefined();
 });
-test("legacy recordings restore the 50 ms load-cell timestamp offset", () => {
+test("legacy recordings fall back to the 50 ms load-cell timestamp offset", () => {
   const r = parse(
     JSON.stringify({
       samples: [
@@ -25,6 +25,36 @@ test("legacy recordings restore the 50 ms load-cell timestamp offset", () => {
     "legacy.json",
   );
   expect(r.samples.map((s) => s.hxTimeMs)).toEqual([0, 50, 150]);
+});
+test("legacy recordings align the load-cell rise to the current rise", () => {
+  const clamp = (value: number) => Math.max(0, Math.min(1, value));
+  const currentAt = (timeMs: number) => {
+    if (timeMs < 1000) return 0.5;
+    if (timeMs < 2600) return 0.5 + 2 * clamp((timeMs - 1000) / 400);
+    if (timeMs < 3400) return 0.5 + 2 * (1 - clamp((timeMs - 2600) / 200));
+    if (timeMs < 5000) return 0.5 + 3.5 * clamp((timeMs - 3400) / 400);
+    return 0.5 + 3.5 * (1 - clamp((timeMs - 5000) / 200));
+  };
+  const samples = Array.from({ length: 113 }, (_, index) => {
+    const t = index * 50;
+    const current = currentAt(t);
+    const throttle =
+      t >= 1000 && t < 2600 ? 50 : t >= 3400 && t < 5000 ? 75 : 5;
+    return {
+      t,
+      throttle,
+      voltage: 10,
+      current,
+      power: current * 10,
+      thrustG: 0.2 + 4.8 * (currentAt(t - 150) - 0.5),
+    };
+  });
+  const r = parse(JSON.stringify({ samples }), "legacy.json");
+  const offsets = r.samples
+    .filter((sample) => sample.t >= 1000)
+    .map((sample) => sample.t - sample.hxTimeMs!);
+  expect(new Set(offsets).size).toBe(1);
+  expect(offsets[0]).toBeCloseTo(150, 6);
 });
 test("BetaBench CSV keeps source times and ESC telemetry quality", () => {
   const r = parse(

@@ -1,7 +1,48 @@
 import { expect, test } from "vitest";
 import { community, validateRecord, recordFor } from "./community";
-import { examples, sameTrace } from "./types";
+import { examples, sameTrace, type Sample } from "./types";
 import { format, stator, suggestions } from "./Setup";
+function halfRiseTime(
+  samples: Sample[],
+  key: "current" | "thrustG",
+  time: (sample: Sample) => number,
+  startMs: number,
+) {
+  const points = samples.flatMap((sample) => {
+    const value = sample[key];
+    return typeof value === "number" && Number.isFinite(value)
+      ? [{ time: time(sample), value }]
+      : [];
+  });
+  const before = points.filter(
+    (point) => point.time >= startMs - 400 && point.time < startMs,
+  );
+  const after = points.filter(
+    (point) => point.time >= startMs && point.time <= startMs + 1600,
+  );
+  const tail = after.filter((point) => point.time >= startMs + 1200);
+  if (!before.length || !after.length || !tail.length) return undefined;
+  const average = (values: number[]) =>
+    values.reduce((sum, value) => sum + value, 0) / values.length;
+  const baseline = average(before.map((point) => point.value));
+  const plateau = average(tail.map((point) => point.value));
+  if (plateau - baseline < (key === "current" ? 0.1 : 1)) return undefined;
+  const target = baseline + (plateau - baseline) / 2;
+  let previous = before.at(-1)!;
+  for (const next of after) {
+    if (next.value >= target) {
+      if (next.time === previous.time || next.value === previous.value)
+        return next.time;
+      return (
+        next.time -
+        ((next.time - previous.time) * (next.value - target)) /
+          (next.value - previous.value)
+      );
+    }
+    previous = next;
+  }
+  return after.at(-1)!.time;
+}
 test("validate every repository record and keep IDs unique", () => {
   expect(new Set(community.map((e) => e.id)).size).toBe(community.length);
   expect(community.every((e) => !e.escFirmware.includes('"'))).toBe(true);
@@ -32,6 +73,65 @@ test("legacy published runs receive the aligned load-cell clock", () => {
       ),
     ),
   ).toBe(true);
+  const legacy = community.filter(
+    (e) => !e.samples.some((sample) => sample.batteryTimeMs !== undefined),
+  );
+  expect(legacy.length).toBeGreaterThan(0);
+  for (const entry of legacy) {
+    const offsets = entry.samples
+      .filter((sample) => sample.t >= 400)
+      .map((sample) => sample.t - sample.hxTimeMs!);
+    const offset = offsets[0];
+    expect(offset, entry.name).toBeGreaterThanOrEqual(0);
+    expect(offset, entry.name).toBeLessThanOrEqual(300);
+    expect(
+      offsets.every((value) => Math.abs(value - offset) < 1e-6),
+      entry.name,
+    ).toBe(true);
+    for (let i = 1; i < entry.samples.length; i++) {
+      if (entry.samples[i].throttle - entry.samples[i - 1].throttle <= 10)
+        continue;
+      const startMs = entry.samples[i].t;
+      const before = entry.samples.filter(
+        (sample) =>
+          sample.t >= startMs - 400 &&
+          sample.t < startMs &&
+          Number.isFinite(sample.thrustG),
+      );
+      const after = entry.samples.filter(
+        (sample) =>
+          sample.t >= startMs &&
+          sample.t <= startMs + 1600 &&
+          Number.isFinite(sample.thrustG),
+      );
+      const tail = after.filter((sample) => sample.t >= startMs + 1200);
+      expect(before.length, entry.name).toBeGreaterThan(0);
+      expect(after.length, entry.name).toBeGreaterThan(0);
+      expect(tail.length, entry.name).toBeGreaterThan(0);
+      const average = (samples: Sample[]) =>
+        samples.reduce((sum, sample) => sum + sample.thrustG!, 0) /
+        samples.length;
+      const baseline = average(before);
+      const plateau = average(tail);
+      const noise = Math.max(
+        ...before.map((sample) => Math.abs(sample.thrustG! - baseline)),
+      );
+      const threshold =
+        baseline + Math.max(0.5, noise * 2, (plateau - baseline) * 0.05);
+      const riseIndex = after.findIndex(
+        (sample) => sample.thrustG! > threshold,
+      );
+      expect(riseIndex, entry.name).toBeGreaterThanOrEqual(0);
+      expect(after[riseIndex].hxTimeMs, entry.name).toBeGreaterThanOrEqual(
+        startMs,
+      );
+      if (riseIndex > 0)
+        expect(
+          after[riseIndex - 1].hxTimeMs,
+          entry.name,
+        ).toBeGreaterThanOrEqual(startMs);
+    }
+  }
 });
 test("accept valid repository records with current ESC firmware spelling", () => {
   const id = crypto.randomUUID();

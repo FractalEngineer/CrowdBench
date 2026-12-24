@@ -1,4 +1,4 @@
-import { useRef } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import {
   CartesianGrid,
   Line,
@@ -8,10 +8,12 @@ import {
   XAxis,
   YAxis,
   useActiveTooltipLabel,
+  usePlotArea,
   useXAxisScale,
   useYAxisScale,
 } from "recharts";
 import type { MouseHandlerDataParam } from "recharts";
+import { RotateCcw } from "lucide-react";
 import { sourceTimeMs, type Sample } from "./types";
 import { loadUnits, type LoadUnit } from "./calibration";
 export const metrics = {
@@ -28,6 +30,10 @@ export type Metric = keyof typeof metrics;
 export const metricOrder = Object.keys(metrics) as Metric[];
 export const isMotorMetric = (key: Metric) =>
   key === "escTemp" || key === "rpm";
+export const CHART_SMOOTH_WINDOW_MS = 250;
+export type TimeRange = [number, number];
+const MIN_ZOOM_SPAN_SECONDS = 0.2;
+const ZOOM_WHEEL_SENSITIVITY = 0.0015;
 export function chartPattern(index: number) {
   const kind = ((index % 3) + 3) % 3;
   if (kind === 1) return { label: "dashed", dash: "7 4" } as const;
@@ -39,11 +45,19 @@ export function MetricSelector({
   onChange,
   unit,
   showMotorTelemetry = false,
+  smooth = false,
+  onSmoothChange,
+  zoomed = false,
+  onResetZoom,
 }: {
   selected: Metric[];
   onChange: (m: Metric[]) => void;
   unit: LoadUnit;
   showMotorTelemetry?: boolean;
+  smooth?: boolean;
+  onSmoothChange?: (value: boolean) => void;
+  zoomed?: boolean;
+  onResetZoom?: () => void;
 }) {
   return (
     <div className="metric-selector">
@@ -69,6 +83,31 @@ export function MetricSelector({
             )
           </label>
         ))}
+      {onSmoothChange && (
+        <label
+          className="chart-smooth-toggle"
+          title={`Centered ${CHART_SMOOTH_WINDOW_MS} ms time-weighted moving average on sensor traces`}
+        >
+          <input
+            type="checkbox"
+            aria-label="Smooth sensor traces"
+            checked={smooth}
+            onChange={(e) => onSmoothChange(e.target.checked)}
+          />
+          Smooth ({CHART_SMOOTH_WINDOW_MS} ms)
+        </label>
+      )}
+      {zoomed && onResetZoom && (
+        <button
+          type="button"
+          className="chart-reset-view"
+          onClick={onResetZoom}
+          title="Reset horizontal zoom"
+        >
+          <RotateCcw size={13} aria-hidden="true" />
+          Reset view
+        </button>
+      )}
     </div>
   );
 }
@@ -90,6 +129,260 @@ const EFFICIENCY_GATE_FULL_W = 2;
 function smoothstep(start: number, end: number, value: number) {
   const t = Math.max(0, Math.min(1, (value - start) / (end - start)));
   return t * t * (3 - 2 * t);
+}
+export function clampTimeRange(
+  range: TimeRange,
+  full: TimeRange,
+): TimeRange | undefined {
+  const fullSpan = full[1] - full[0];
+  if (!(fullSpan > 0)) return undefined;
+  const start = Math.max(full[0], Math.min(range[0], full[1]));
+  const end = Math.max(start, Math.min(range[1], full[1]));
+  if (!(end > start) || end - start >= fullSpan - 1e-9) return undefined;
+  return [start, end];
+}
+export function zoomTimeRange(
+  current: TimeRange,
+  full: TimeRange,
+  anchor: number,
+  factor: number,
+): TimeRange | undefined {
+  const fullSpan = full[1] - full[0];
+  if (!(fullSpan > 0) || !(factor > 0) || !Number.isFinite(factor))
+    return undefined;
+  const domain = clampTimeRange(current, full) ?? full;
+  const span = domain[1] - domain[0];
+  const minSpan = Math.min(
+    fullSpan,
+    Math.max(MIN_ZOOM_SPAN_SECONDS, fullSpan / 200),
+  );
+  const nextSpan = Math.max(minSpan, Math.min(fullSpan, span * factor));
+  if (nextSpan >= fullSpan - 1e-9) return undefined;
+  const ratio = Math.max(0, Math.min(1, anchor));
+  const anchorTime = domain[0] + span * ratio;
+  let start = anchorTime - nextSpan * ratio;
+  let end = start + nextSpan;
+  if (start < full[0]) {
+    end += full[0] - start;
+    start = full[0];
+  }
+  if (end > full[1]) {
+    start -= end - full[1];
+    end = full[1];
+  }
+  if (start < full[0]) start = full[0];
+  return [start, end];
+}
+function chartTimeRange(
+  series: ChartSeries[],
+  active: Metric[],
+): TimeRange | undefined {
+  let minimum = Infinity;
+  let maximum = -Infinity;
+  for (const item of series)
+    for (const sample of item.samples)
+      for (const key of active) {
+        const seconds = metricTimeMs(sample, key) / 1000;
+        if (!Number.isFinite(seconds)) continue;
+        minimum = Math.min(minimum, seconds);
+        maximum = Math.max(maximum, seconds);
+      }
+  return minimum < maximum ? [minimum, maximum] : undefined;
+}
+function HorizontalZoom({
+  containerRef,
+  fullRange,
+  range,
+  onChange,
+  onInteract,
+}: {
+  containerRef: { current: HTMLDivElement | null };
+  fullRange: TimeRange | undefined;
+  range: TimeRange | undefined;
+  onChange?: (range: TimeRange | undefined) => void;
+  onInteract: () => void;
+}) {
+  const plotArea = usePlotArea();
+  const stateRef = useRef({
+    fullRange,
+    range,
+    onChange,
+    onInteract,
+  });
+  stateRef.current = { fullRange, range, onChange, onInteract };
+  const plotX = plotArea?.x;
+  const plotWidth = plotArea?.width;
+  useEffect(() => {
+    const container = containerRef.current;
+    if (!container || plotX === undefined || !plotWidth) return;
+    const wheel = (event: WheelEvent) => {
+      const state = stateRef.current;
+      if (!state.fullRange || !state.onChange) return;
+      const delta =
+        Math.abs(event.deltaY) >= Math.abs(event.deltaX)
+          ? event.deltaY
+          : event.deltaX;
+      if (!delta) return;
+      const current = state.range ?? state.fullRange;
+      const currentSpan = current[1] - current[0];
+      const fullSpan = state.fullRange[1] - state.fullRange[0];
+      const rect = container.getBoundingClientRect();
+      const anchor = (event.clientX - rect.left - plotX) / plotWidth;
+      const next = zoomTimeRange(
+        current,
+        state.fullRange,
+        anchor,
+        Math.exp(delta * ZOOM_WHEEL_SENSITIVITY),
+      );
+      if (!next && currentSpan >= fullSpan - 1e-9) return;
+      event.preventDefault();
+      state.onInteract();
+      state.range = next ?? state.fullRange;
+      state.onChange(next);
+    };
+    container.addEventListener("wheel", wheel, { passive: false });
+    return () => container.removeEventListener("wheel", wheel);
+  }, [containerRef, plotX, plotWidth]);
+  return null;
+}
+function lowerBound(values: number[], target: number) {
+  let low = 0;
+  let high = values.length;
+  while (low < high) {
+    const middle = (low + high) >> 1;
+    if (values[middle] < target) low = middle + 1;
+    else high = middle;
+  }
+  return low;
+}
+function upperBound(values: number[], target: number) {
+  let low = 0;
+  let high = values.length;
+  while (low < high) {
+    const middle = (low + high) >> 1;
+    if (values[middle] <= target) low = middle + 1;
+    else high = middle;
+  }
+  return low;
+}
+export function smoothValues(
+  times: number[],
+  values: (number | undefined)[],
+  windowMs: number,
+) {
+  const result = values.slice();
+  if (!(windowMs > 0)) return result;
+  const valid = times
+    .map((time, index) => {
+      const value = values[index];
+      return Number.isFinite(time) &&
+        typeof value === "number" &&
+        Number.isFinite(value)
+        ? { time, value, index }
+        : undefined;
+    })
+    .filter(
+      (point): point is { time: number; value: number; index: number } =>
+        point !== undefined,
+    )
+    .sort((a, b) => a.time - b.time);
+  if (valid.length < 2) return result;
+  const sortedTimes = valid.map((point) => point.time);
+  const sortedValues = valid.map((point) => point.value);
+  const half = windowMs / 2;
+  const first = sortedTimes[0];
+  const last = sortedTimes[sortedTimes.length - 1];
+  for (const target of valid) {
+    const start = Math.max(first, target.time - half);
+    const end = Math.min(last, target.time + half);
+    if (end <= start) {
+      result[target.index] = target.value;
+      continue;
+    }
+    const left = Math.max(0, upperBound(sortedTimes, start) - 1);
+    const right = Math.max(left + 1, lowerBound(sortedTimes, end));
+    let area = 0;
+    let covered = 0;
+    for (let i = left; i < right && i + 1 < sortedTimes.length; i++) {
+      const startTime = sortedTimes[i];
+      const endTime = sortedTimes[i + 1];
+      if (endTime <= startTime) continue;
+      const a = Math.max(start, startTime);
+      const b = Math.min(end, endTime);
+      if (b <= a) continue;
+      const startValue = sortedValues[i];
+      const endValue = sortedValues[i + 1];
+      const valueA =
+        startValue +
+        ((endValue - startValue) * (a - startTime)) / (endTime - startTime);
+      const valueB =
+        startValue +
+        ((endValue - startValue) * (b - startTime)) / (endTime - startTime);
+      area += ((valueA + valueB) / 2) * (b - a);
+      covered += b - a;
+    }
+    result[target.index] = covered > 0 ? area / covered : target.value;
+  }
+  return result;
+}
+export function smoothChartSamples(
+  samples: Sample[],
+  windowMs = CHART_SMOOTH_WINDOW_MS,
+) {
+  if (!(windowMs > 0) || samples.length < 2) return samples;
+  const batteryTimes = samples.map((sample) => sourceTimeMs(sample, "battery"));
+  const hxTimes = samples.map((sample) => sourceTimeMs(sample, "hx"));
+  const motorTimes = samples.map((sample) =>
+    sourceTimeMs(sample, "motorTelemetry"),
+  );
+  const voltage = smoothValues(
+    batteryTimes,
+    samples.map((sample) => sample.voltage),
+    windowMs,
+  );
+  const current = smoothValues(
+    batteryTimes,
+    samples.map((sample) => sample.current),
+    windowMs,
+  );
+  const power = smoothValues(
+    batteryTimes,
+    samples.map((sample) => sample.power),
+    windowMs,
+  );
+  const thrustG = smoothValues(
+    hxTimes,
+    samples.map((sample) => sample.thrustG),
+    windowMs,
+  );
+  const smoothChannel = (
+    values: (sample: Sample) => (number | undefined)[] | undefined,
+  ) => {
+    const count = samples.reduce(
+      (max, sample) => Math.max(max, values(sample)?.length ?? 0),
+      0,
+    );
+    return Array.from({ length: count }, (_, motor) =>
+      smoothValues(
+        motorTimes,
+        samples.map((sample) => values(sample)?.[motor]),
+        windowMs,
+      ),
+    );
+  };
+  const rpm = smoothChannel((sample) => sample.rpm);
+  const escTemperature = smoothChannel((sample) => sample.escTemperature);
+  return samples.map((sample, index) => ({
+    ...sample,
+    voltage: voltage[index],
+    current: current[index],
+    power: power[index],
+    thrustG: thrustG[index],
+    rpm: sample.rpm?.map((_, motor) => rpm[motor]?.[index]),
+    escTemperature: sample.escTemperature?.map(
+      (_, motor) => escTemperature[motor]?.[index],
+    ),
+  }));
 }
 export function chartEfficiency(
   sample: { thrustG?: number; power?: number } | undefined,
@@ -514,22 +807,59 @@ export function MeasurementsChart({
   series,
   selected,
   unit,
+  smooth = false,
+  zoom,
+  onZoomChange,
 }: {
   series: ChartSeries[];
   selected: Metric[];
   unit: LoadUnit;
+  smooth?: boolean;
+  zoom?: TimeRange;
+  onZoomChange?: (range: TimeRange | undefined) => void;
 }) {
   const pointerYRef = useRef<number | undefined>(undefined);
-  const renderedSeries = series.map((item) => ({
-    ...item,
-    _efficiency: efficiencySeries(item.samples),
-  }));
+  const chartRef = useRef<HTMLDivElement>(null);
+  const pinnedRef = useRef(false);
+  const [pinned, setPinned] = useState(false);
+  const seriesKey = series.map((item) => item.id).join("\u0000");
+  const renderedSeries = useMemo(
+    () =>
+      series.map((item) => {
+        const samples = smooth
+          ? smoothChartSamples(item.samples)
+          : item.samples;
+        return {
+          ...item,
+          samples,
+          _efficiency: efficiencySeries(samples),
+        };
+      }),
+    [series, smooth],
+  );
   const active = metricOrder.filter(
     (key) =>
       selected.includes(key) &&
       (!isMotorMetric(key) || renderedSeries.some((s) => s.motors?.length)),
   );
   const motorMetrics = active.filter(isMotorMetric);
+  const fullTimeRange = chartTimeRange(renderedSeries, active);
+  const effectiveZoom =
+    zoom && fullTimeRange ? clampTimeRange(zoom, fullTimeRange) : undefined;
+  const xDomain = effectiveZoom ?? ["dataMin", "dataMax"];
+  const visibleSpan = effectiveZoom
+    ? effectiveZoom[1] - effectiveZoom[0]
+    : undefined;
+  const tickDigits =
+    visibleSpan !== undefined
+      ? visibleSpan < 1
+        ? 3
+        : visibleSpan < 10
+          ? 2
+          : 1
+      : series.every((s) => s.samples.at(-1)!.t < 1000)
+        ? 3
+        : 1;
   const units = active.reduce<
     Array<{ kind: "metric"; key: Metric } | { kind: "motors" }>
   >((result, key) => {
@@ -540,21 +870,77 @@ export function MeasurementsChart({
     return result;
   }, []);
   const trackPointer = (state: MouseHandlerDataParam) => {
+    if (pinnedRef.current) return;
     const y = state.isTooltipActive ? state.activeCoordinate?.y : undefined;
     pointerYRef.current =
       typeof y === "number" && Number.isFinite(y) ? y : undefined;
   };
+  const pinSample = (
+    state: MouseHandlerDataParam,
+    event?: { stopPropagation: () => void },
+  ) => {
+    if (pinnedRef.current || !state.isTooltipActive) return;
+    const y = state.activeCoordinate?.y;
+    if (
+      state.activeLabel == null ||
+      !Number.isFinite(Number(state.activeLabel)) ||
+      typeof y !== "number" ||
+      !Number.isFinite(y)
+    )
+      return;
+    event?.stopPropagation();
+    pointerYRef.current = y;
+    pinnedRef.current = true;
+    setPinned(true);
+  };
+  function clearChartHover() {
+    chartRef.current?.querySelector(".recharts-wrapper")?.dispatchEvent(
+      new MouseEvent("mouseout", {
+        bubbles: true,
+        relatedTarget: document.body,
+      }),
+    );
+  }
+  const releasePin = () => {
+    if (!pinnedRef.current) return;
+    clearChartHover();
+    pinnedRef.current = false;
+    pointerYRef.current = undefined;
+    setPinned(false);
+  };
+  useEffect(() => {
+    clearChartHover();
+    pinnedRef.current = false;
+    pointerYRef.current = undefined;
+    setPinned(false);
+  }, [zoom, seriesKey]);
+  const hasSamples = renderedSeries.some((s) => s.samples.length);
   return (
-    <div className="chart">
-      {renderedSeries.some((s) => s.samples.length) ? (
+    <div
+      className="chart"
+      ref={chartRef}
+      data-pinned={pinned ? "true" : undefined}
+      onClick={() => {
+        if (pinnedRef.current) releasePin();
+      }}
+    >
+      {hasSamples ? (
         <ResponsiveContainer width="100%" height="100%">
           <LineChart
             margin={{ top: 12, right: 8, bottom: 4, left: 8 }}
             onMouseMove={trackPointer}
             onMouseLeave={() => {
-              pointerYRef.current = undefined;
+              if (!pinnedRef.current) pointerYRef.current = undefined;
             }}
+            onClick={pinSample}
           >
+            <HorizontalZoom
+              containerRef={chartRef}
+              fullRange={fullTimeRange}
+              range={effectiveZoom}
+              onChange={onZoomChange}
+              onInteract={releasePin}
+            />
             <CartesianGrid
               stroke="var(--border)"
               strokeDasharray="3 4"
@@ -563,11 +949,10 @@ export function MeasurementsChart({
             <XAxis
               type="number"
               dataKey="seconds"
-              domain={["dataMin", "dataMax"]}
+              domain={xDomain}
+              allowDataOverflow={!!effectiveZoom}
               stroke="var(--muted)"
-              tickFormatter={(v) =>
-                `${Number(v).toFixed(series.every((s) => s.samples.at(-1)!.t < 1000) ? 3 : 1)}s`
-              }
+              tickFormatter={(v) => `${Number(v).toFixed(tickDigits)}s`}
             />
             {active.map((key, i) => (
               <YAxis
@@ -608,6 +993,7 @@ export function MeasurementsChart({
               }
               wrapperStyle={{ zIndex: 5, pointerEvents: "none" }}
               isAnimationActive={false}
+              active={pinned ? true : undefined}
             />
             {renderedSeries.flatMap((s, index) => {
               const stride = Math.max(1, Math.ceil(s.samples.length / 1000));
@@ -687,6 +1073,9 @@ export function MeasurementsChart({
         </ResponsiveContainer>
       ) : (
         <div className="empty-chart">No samples.</div>
+      )}
+      {pinned && hasSamples && (
+        <div className="chart-pin-shield" aria-hidden="true" />
       )}
     </div>
   );

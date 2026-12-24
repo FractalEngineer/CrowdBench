@@ -6,6 +6,7 @@ import {
   MeasurementsChart,
   MetricSelector,
   type Metric,
+  type TimeRange,
 } from "./MeasurementsChart";
 import type { Entry } from "./types";
 
@@ -16,6 +17,8 @@ export function RunPreview({ payload }: { payload: string }) {
   }>();
   const [error, fail] = useState(false);
   const [metrics, show] = useState<Metric[]>(["throttle", "thrustG"]);
+  const [smooth, setSmooth] = useState(false);
+  const [zoom, setZoom] = useState<TimeRange | undefined>(undefined);
   useEffect(() => {
     let live = true;
     async function read() {
@@ -68,11 +71,18 @@ export function RunPreview({ payload }: { payload: string }) {
                   onChange={show}
                   unit="g"
                   showMotorTelemetry={!!entry.motors.length}
+                  smooth={smooth}
+                  onSmoothChange={setSmooth}
+                  zoomed={!!zoom}
+                  onResetZoom={() => setZoom(undefined)}
                 />
                 <MeasurementsChart
                   series={[entry]}
                   selected={metrics}
                   unit="g"
+                  smooth={smooth}
+                  zoom={zoom}
+                  onZoomChange={setZoom}
                 />
               </section>
               <section className="panel">

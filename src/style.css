@@ -383,12 +383,35 @@ main {
 .metric-selector input {
   accent-color: currentColor;
 }
+.metric-selector .chart-smooth-toggle {
+  margin-left: auto;
+  padding-left: 14px;
+  border-left: 1px solid var(--border);
+  color: var(--text);
+  white-space: nowrap;
+}
+.metric-selector .chart-reset-view {
+  flex-shrink: 0;
+  gap: 4px;
+  padding: 4px 8px;
+  font-size: 11px;
+}
 .chart {
   height: 320px;
   width: 100%;
   margin-top: 10px;
   min-width: 0;
   font-size: 11px;
+  position: relative;
+}
+.chart-pin-shield {
+  position: absolute;
+  inset: 0;
+  z-index: 4;
+  cursor: pointer;
+}
+.chart svg:focus:not(:focus-visible) {
+  outline: none;
 }
 .recharts-tooltip-wrapper {
   z-index: 5;
@@ -575,6 +598,11 @@ main {
   }
   .metric-selector {
     gap: 10px;
+  }
+  .metric-selector .chart-smooth-toggle {
+    margin-left: 0;
+    padding-left: 0;
+    border-left: 0;
   }
   .chart {
     height: 260px;

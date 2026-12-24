@@ -36,6 +36,7 @@ import {
   MetricSelector,
   chartPattern,
   type Metric,
+  type TimeRange,
 } from "./MeasurementsChart";
 import {
   library,
@@ -142,6 +143,25 @@ export default function App() {
     "power",
     "efficiency",
   ]);
+  const [smooth, setSmooth] = useState(() => {
+    try {
+      return localStorage.getItem("crowdbench-smooth") === "true";
+    } catch {
+      return false;
+    }
+  });
+  function toggleSmooth(next: boolean) {
+    setSmooth(next);
+    try {
+      localStorage.setItem("crowdbench-smooth", String(next));
+    } catch {
+      /* The chart filter still works when storage is unavailable. */
+    }
+  }
+  const [zoom, setZoom] = useState<TimeRange | undefined>(undefined);
+  useEffect(() => {
+    setZoom(undefined);
+  }, [ids]);
   const [visibleColumns, setVisibleColumns] = useState<Key[]>(initialColumns);
   const [fieldMenu, setFieldMenu] = useState(false);
   const [comparisonHeight, setComparisonHeight] = useState(
@@ -716,6 +736,10 @@ export default function App() {
                         showMotorTelemetry={selected.some(
                           (e) => e.motors.length > 0,
                         )}
+                        smooth={smooth}
+                        onSmoothChange={toggleSmooth}
+                        zoomed={!!zoom}
+                        onResetZoom={() => setZoom(undefined)}
                       />
                       {metrics.some((k) =>
                         selected.some((e) =>
@@ -736,6 +760,9 @@ export default function App() {
                           }))}
                           selected={metrics}
                           unit="g"
+                          smooth={smooth}
+                          zoom={zoom}
+                          onZoomChange={setZoom}
                         />
                       ) : (
                         <p className="comparison-message">

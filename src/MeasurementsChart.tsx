@@ -1,4 +1,12 @@
-import { useEffect, useMemo, useRef, useState } from "react";
+import {
+  useEffect,
+  useLayoutEffect,
+  useMemo,
+  useRef,
+  useState,
+  type PointerEvent as ReactPointerEvent,
+  type RefObject,
+} from "react";
 import {
   CartesianGrid,
   Line,
@@ -538,6 +546,118 @@ function percentDifference(
     return undefined;
   return ((value - baseline) / Math.abs(baseline)) * 100;
 }
+type PixelScale = (value: number) => number | undefined;
+type PlotAreaBox = {
+  x: number;
+  y: number;
+  width: number;
+  height: number;
+};
+type PlotScaleProbeState = {
+  plotArea?: PlotAreaBox;
+  xScale?: PixelScale;
+  yScales: Partial<Record<Metric, PixelScale>>;
+};
+export type PlottedPoint = {
+  seconds: number;
+  value: number;
+  seriesIndex: number;
+  sampleIndex: number;
+  metric: Metric;
+  motor?: number;
+};
+export type PlottedCurve = {
+  key: string;
+  metric: Metric;
+  seriesIndex: number;
+  motor?: number;
+  points: readonly PlottedPoint[];
+};
+export type NearestPlotPoint = {
+  curve: PlottedCurve;
+  point: PlottedPoint;
+  x: number;
+  y: number;
+};
+export function nearestPlottedPoint(
+  curves: readonly PlottedCurve[],
+  pointerX: number,
+  pointerY: number,
+  xScale: PixelScale,
+  yScale: (metric: Metric) => PixelScale | undefined,
+  plotArea?: PlotAreaBox,
+): NearestPlotPoint | undefined {
+  let nearest: NearestPlotPoint | undefined;
+  let nearestDistance = Infinity;
+  for (const curve of curves) {
+    const scaleY = yScale(curve.metric);
+    if (!scaleY) continue;
+    for (const point of curve.points) {
+      const x = xScale(point.seconds);
+      const y = scaleY(point.value);
+      if (
+        typeof x !== "number" ||
+        typeof y !== "number" ||
+        !Number.isFinite(x) ||
+        !Number.isFinite(y) ||
+        (plotArea &&
+          (x < plotArea.x ||
+            x > plotArea.x + plotArea.width ||
+            y < plotArea.y ||
+            y > plotArea.y + plotArea.height))
+      )
+        continue;
+      const dx = x - pointerX;
+      const dy = y - pointerY;
+      const distance = dx * dx + dy * dy;
+      if (distance < nearestDistance) {
+        nearestDistance = distance;
+        nearest = { curve, point, x, y };
+      }
+    }
+  }
+  return nearest;
+}
+function MetricScaleProbe({
+  probeRef,
+  metric,
+}: {
+  probeRef: RefObject<PlotScaleProbeState>;
+  metric: Metric;
+}) {
+  const yScale = useYAxisScale(metric);
+  useLayoutEffect(() => {
+    if (yScale) probeRef.current.yScales[metric] = yScale;
+    return () => {
+      delete probeRef.current.yScales[metric];
+    };
+  }, [metric, probeRef, yScale]);
+  return null;
+}
+function PlotScaleProbe({
+  probeRef,
+  active,
+}: {
+  probeRef: RefObject<PlotScaleProbeState>;
+  active: Metric[];
+}) {
+  const plotArea = usePlotArea();
+  const xScale = useXAxisScale();
+  useLayoutEffect(() => {
+    probeRef.current.plotArea = plotArea
+      ? {
+          x: plotArea.x,
+          y: plotArea.y,
+          width: plotArea.width,
+          height: plotArea.height,
+        }
+      : undefined;
+    probeRef.current.xScale = xScale;
+  }, [plotArea, probeRef, xScale]);
+  return active.map((metric) => (
+    <MetricScaleProbe key={metric} metric={metric} probeRef={probeRef} />
+  ));
+}
 type ChartCursorProps = {
   points?: Array<{ x: number; y: number }>;
   left?: number;
@@ -803,6 +923,68 @@ function ChartTooltip({
     </div>
   );
 }
+type FreePointerSample = {
+  key: string;
+  x: number;
+  y: number;
+  seriesIndex: number;
+  metric: Metric;
+  motor?: number;
+  value: number;
+  seconds: number;
+  placeLeft: boolean;
+  placeBelow: boolean;
+};
+function ChartPointerTip({
+  pointer,
+  seriesCount,
+  numberedMotors,
+  unit,
+}: {
+  pointer: FreePointerSample;
+  seriesCount: number;
+  numberedMotors: boolean;
+  unit: LoadUnit;
+}) {
+  const color = metrics[pointer.metric].color;
+  const motorLabel =
+    pointer.motor === undefined
+      ? ""
+      : numberedMotors
+        ? ` ${pointer.motor + 1}`
+        : "";
+  const transform = `translate(${
+    pointer.placeLeft ? "calc(-100% - 10px)" : "10px"
+  }, ${pointer.placeBelow ? "10px" : "calc(-100% - 10px)"})`;
+  return (
+    <>
+      <span
+        className="chart-pointer-marker"
+        style={{ left: pointer.x, top: pointer.y, backgroundColor: color }}
+        aria-hidden="true"
+      />
+      <div
+        className="chart-pointer-tooltip"
+        style={{ left: pointer.x, top: pointer.y, transform }}
+        aria-hidden="true"
+      >
+        <span
+          className="chart-pointer-key"
+          style={{ backgroundColor: color }}
+        />
+        <strong>
+          {formatMeasurement(pointer.value, pointer.metric)}
+          <small>{metricUnit(pointer.metric, unit)}</small>
+        </strong>
+        <span className="chart-pointer-meta">
+          {seriesCount > 1 ? `#${pointer.seriesIndex + 1} ` : ""}
+          {metrics[pointer.metric].label}
+          {motorLabel} · {pointer.seconds.toFixed(2)} s
+        </span>
+      </div>
+    </>
+  );
+}
 export function MeasurementsChart({
   series,
   selected,
@@ -820,8 +1002,10 @@ export function MeasurementsChart({
 }) {
   const pointerYRef = useRef<number | undefined>(undefined);
   const chartRef = useRef<HTMLDivElement>(null);
+  const scaleProbeRef = useRef<PlotScaleProbeState>({ yScales: {} });
   const pinnedRef = useRef(false);
   const [pinned, setPinned] = useState(false);
+  const [freePointer, setFreePointer] = useState<FreePointerSample>();
   const seriesKey = series.map((item) => item.id).join("\u0000");
   const renderedSeries = useMemo(
     () =>
@@ -837,12 +1021,95 @@ export function MeasurementsChart({
       }),
     [series, smooth],
   );
-  const active = metricOrder.filter(
-    (key) =>
-      selected.includes(key) &&
-      (!isMotorMetric(key) || renderedSeries.some((s) => s.motors?.length)),
+  const active = useMemo(
+    () =>
+      metricOrder.filter(
+        (key) =>
+          selected.includes(key) &&
+          (!isMotorMetric(key) || renderedSeries.some((s) => s.motors?.length)),
+      ),
+    [renderedSeries, selected],
   );
   const motorMetrics = active.filter(isMotorMetric);
+  const motorNumbers = useMemo(
+    () =>
+      Array.from(new Set(renderedSeries.flatMap((s) => s.motors ?? []))).sort(
+        (a, b) => a - b,
+      ),
+    [renderedSeries],
+  );
+  const numberedMotors = motorNumbers.length > 1;
+  const plottedCurves = useMemo<PlottedCurve[]>(() => {
+    const curves: PlottedCurve[] = [];
+    renderedSeries.forEach((item, seriesIndex) => {
+      const stride = Math.max(1, Math.ceil(item.samples.length / 1000));
+      const indexes = item.samples.flatMap((_, sampleIndex) =>
+        sampleIndex % stride && sampleIndex !== item.samples.length - 1
+          ? []
+          : [sampleIndex],
+      );
+      for (const metric of active) {
+        if (isMotorMetric(metric)) {
+          (item.motors ?? []).forEach((motor) => {
+            const points: PlottedPoint[] = indexes.flatMap((sampleIndex) => {
+              const sample = item.samples[sampleIndex];
+              const value =
+                metric === "escTemp"
+                  ? sample.escTemperature?.[motor]
+                  : sample.rpm?.[motor];
+              return typeof value === "number" && Number.isFinite(value)
+                ? [
+                    {
+                      seconds: metricTimeMs(sample, metric) / 1000,
+                      value,
+                      seriesIndex,
+                      sampleIndex,
+                      metric,
+                      motor,
+                    },
+                  ]
+                : [];
+            });
+            if (points.length)
+              curves.push({
+                key: `${item.id}-${metric}-${motor}`,
+                metric,
+                seriesIndex,
+                motor,
+                points,
+              });
+          });
+          continue;
+        }
+        const points: PlottedPoint[] = indexes.flatMap((sampleIndex) => {
+          const sample = item.samples[sampleIndex];
+          const value =
+            metric === "efficiency"
+              ? item._efficiency?.[sampleIndex]
+              : measurementValue(sample, metric, undefined, unit);
+          return typeof value === "number" && Number.isFinite(value)
+            ? [
+                {
+                  seconds: metricTimeMs(sample, metric) / 1000,
+                  value,
+                  seriesIndex,
+                  sampleIndex,
+                  metric,
+                },
+              ]
+            : [];
+        });
+        if (points.length)
+          curves.push({
+            key: `${item.id}-${metric}`,
+            metric,
+            seriesIndex,
+            points,
+          });
+      }
+    });
+    return curves;
+  }, [active, renderedSeries, unit]);
   const fullTimeRange = chartTimeRange(renderedSeries, active);
   const effectiveZoom =
     zoom && fullTimeRange ? clampTimeRange(zoom, fullTimeRange) : undefined;
@@ -869,6 +1136,66 @@ export function MeasurementsChart({
     } else result.push({ kind: "metric", key });
     return result;
   }, []);
+  const trackPinnedPointer = (event: ReactPointerEvent<HTMLDivElement>) => {
+    if (!pinnedRef.current) return;
+    const chart = chartRef.current;
+    const surface = chart?.querySelector<SVGSVGElement>("svg.recharts-surface");
+    const probe = scaleProbeRef.current;
+    const area = probe.plotArea;
+    const xScale = probe.xScale;
+    if (!chart || !surface || !area || !xScale) {
+      setFreePointer(undefined);
+      return;
+    }
+    const surfaceRect = surface.getBoundingClientRect();
+    const pointerX = event.clientX - surfaceRect.left;
+    const pointerY = event.clientY - surfaceRect.top;
+    if (
+      pointerX < area.x ||
+      pointerX > area.x + area.width ||
+      pointerY < area.y ||
+      pointerY > area.y + area.height
+    ) {
+      setFreePointer(undefined);
+      return;
+    }
+    const nearest = nearestPlottedPoint(
+      plottedCurves,
+      pointerX,
+      pointerY,
+      xScale,
+      (metric) => probe.yScales[metric],
+      area,
+    );
+    if (!nearest) {
+      setFreePointer(undefined);
+      return;
+    }
+    const chartRect = chart.getBoundingClientRect();
+    const rightRoom = area.x + area.width - nearest.x;
+    const leftRoom = nearest.x - area.x;
+    const next: FreePointerSample = {
+      key: `${nearest.curve.key}:${nearest.point.sampleIndex}`,
+      x: surfaceRect.left - chartRect.left + nearest.x,
+      y: surfaceRect.top - chartRect.top + nearest.y,
+      seriesIndex: nearest.curve.seriesIndex,
+      metric: nearest.curve.metric,
+      motor: nearest.curve.motor,
+      value: nearest.point.value,
+      seconds: nearest.point.seconds,
+      placeLeft: rightRoom < 146 && leftRoom > rightRoom,
+      placeBelow: nearest.y - area.y < 60,
+    };
+    setFreePointer((current) =>
+      current?.key === next.key &&
+      current.x === next.x &&
+      current.y === next.y &&
+      current.placeLeft === next.placeLeft &&
+      current.placeBelow === next.placeBelow
+        ? current
+        : next,
+    );
+  };
   const trackPointer = (state: MouseHandlerDataParam) => {
     if (pinnedRef.current) return;
     const y = state.isTooltipActive ? state.activeCoordinate?.y : undefined;
@@ -891,6 +1218,7 @@ export function MeasurementsChart({
     event?.stopPropagation();
     pointerYRef.current = y;
     pinnedRef.current = true;
+    setFreePointer(undefined);
     setPinned(true);
   };
   function clearChartHover() {
@@ -906,14 +1234,19 @@ export function MeasurementsChart({
     clearChartHover();
     pinnedRef.current = false;
     pointerYRef.current = undefined;
+    setFreePointer(undefined);
     setPinned(false);
   };
   useEffect(() => {
     clearChartHover();
     pinnedRef.current = false;
     pointerYRef.current = undefined;
+    setFreePointer(undefined);
     setPinned(false);
   }, [zoom, seriesKey]);
+  useEffect(() => {
+    setFreePointer(undefined);
+  }, [active, renderedSeries, unit]);
   const hasSamples = renderedSeries.some((s) => s.samples.length);
   return (
     <div
@@ -941,6 +1274,7 @@ export function MeasurementsChart({
               onChange={onZoomChange}
               onInteract={releasePin}
             />
+            <PlotScaleProbe probeRef={scaleProbeRef} active={active} />
             <CartesianGrid
               stroke="var(--border)"
               strokeDasharray="3 4"
@@ -1075,7 +1409,22 @@ export function MeasurementsChart({
         <div className="empty-chart">No samples.</div>
       )}
       {pinned && hasSamples && (
-        <div className="chart-pin-shield" aria-hidden="true" />
+        <>
+          <div
+            className="chart-pin-shield"
+            aria-hidden="true"
+            onPointerMove={trackPinnedPointer}
+            onPointerLeave={() => setFreePointer(undefined)}
+          />
+          {freePointer && (
+            <ChartPointerTip
+              pointer={freePointer}
+              seriesCount={renderedSeries.length}
+              numberedMotors={numberedMotors}
+              unit={unit}
+            />
+          )}
+        </>
       )}
     </div>
   );

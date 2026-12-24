@@ -3,9 +3,12 @@ import {
   chartEfficiency,
   efficiencySeries,
   metricTimeMs,
+  nearestPlottedPoint,
   smoothChartSamples,
   smoothValues,
   zoomTimeRange,
+  type Metric,
+  type PlottedCurve,
 } from "./MeasurementsChart";
 import type { Sample } from "./types";
 
@@ -168,5 +171,79 @@ describe("chart zoom", () => {
     const minimum = zoomTimeRange(full, full, 0.5, 0.0001);
     expect(minimum?.[0]).toBeCloseTo(4.9, 6);
     expect(minimum?.[1]).toBeCloseTo(5.1, 6);
+  });
+});
+
+describe("locked chart pointer", () => {
+  const curves: PlottedCurve[] = [
+    {
+      key: "current-line",
+      metric: "current",
+      seriesIndex: 0,
+      points: [
+        {
+          seconds: 1,
+          value: 1,
+          seriesIndex: 0,
+          sampleIndex: 0,
+          metric: "current",
+        },
+        {
+          seconds: 2,
+          value: 2,
+          seriesIndex: 0,
+          sampleIndex: 1,
+          metric: "current",
+        },
+      ],
+    },
+    {
+      key: "power-line",
+      metric: "power",
+      seriesIndex: 1,
+      points: [
+        {
+          seconds: 1.02,
+          value: 10,
+          seriesIndex: 1,
+          sampleIndex: 0,
+          metric: "power",
+        },
+      ],
+    },
+  ];
+  const xScale = (value: number) => value * 100;
+  const yScale = (metric: Metric) =>
+    metric === "current"
+      ? (value: number) => 200 - value * 20
+      : (value: number) => 190 - value * 4;
+
+  it("snaps the free pointer to the nearest plotted sample across curves", () => {
+    const first = nearestPlottedPoint(curves, 104, 177, xScale, yScale);
+    expect(first?.curve.key).toBe("current-line");
+    expect(first?.point.sampleIndex).toBe(0);
+    expect(first?.x).toBe(100);
+    expect(first?.y).toBe(180);
+
+    const second = nearestPlottedPoint(curves, 195, 161, xScale, yScale);
+    expect(second?.point.sampleIndex).toBe(1);
+  });
+
+  it("ignores curves without an available y scale", () => {
+    const nearest = nearestPlottedPoint(curves, 104, 177, xScale, (metric) =>
+      metric === "power" ? yScale(metric) : undefined,
+    );
+    expect(nearest?.curve.key).toBe("power-line");
+  });
+
+  it("ignores plotted points outside the visible plot area", () => {
+    const nearest = nearestPlottedPoint(curves, 195, 161, xScale, yScale, {
+      x: 99,
+      y: 0,
+      width: 2,
+      height: 220,
+    });
+    expect(nearest?.curve.key).toBe("current-line");
+    expect(nearest?.point.sampleIndex).toBe(0);
   });
 });

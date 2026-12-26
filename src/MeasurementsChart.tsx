@@ -131,7 +131,7 @@ export type ChartSeries = {
 };
 const seriesLabel = (series: ChartSeries) =>
   series.notes?.trim() || series.name;
-const metricUnit = (key: Metric, unit: LoadUnit) =>
+export const metricUnit = (key: Metric, unit: LoadUnit) =>
   key === "thrustG" ? unit : metrics[key].unit;
 const EFFICIENCY_WINDOW_MS = 400;
 const EFFICIENCY_GATE_START_W = 0.5;
@@ -526,7 +526,7 @@ function interpolatedValue(
   const ratio = Math.max(0, Math.min(1, (timeMs - startTime) / span));
   return start + (end - start) * ratio;
 }
-function formatMeasurement(value: number | undefined, key: Metric) {
+export function formatMeasurement(value: number | undefined, key: Metric) {
   if (value === undefined) return "—";
   const digits =
     key === "throttle" ? 1 : key === "rpm" || key === "escTemp" ? 0 : 2;
@@ -535,7 +535,7 @@ function formatMeasurement(value: number | undefined, key: Metric) {
     maximumFractionDigits: digits,
   });
 }
-function percentDifference(
+export function percentDifference(
   value: number | undefined,
   baseline: number | undefined,
 ) {

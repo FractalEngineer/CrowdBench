@@ -53,9 +53,12 @@ export async function check(issue, validate, load = loadRun) {
 function summary({ label, entry }) {
   const lines = ["## " + label, statuses[label][1]];
   if (entry) {
+    const samples =
+      entry.layers?.flatMap((layer) => layer.samples) ?? entry.samples;
     lines.push(
       "",
-      entry.samples.length +
+      (entry.layers ? "3D VBat · " + entry.layers.length + " layers · " : "") +
+        samples.length +
         " samples · " +
         (entry.samples.at(-1).t / 1000).toFixed(2) +
         " s · " +
@@ -76,7 +79,7 @@ function summary({ label, entry }) {
     })) {
       let low = Infinity,
         high = -Infinity;
-      for (const sample of entry.samples)
+      for (const sample of samples)
         if (Number.isFinite(sample[key])) {
           low = Math.min(low, sample[key]);
           high = Math.max(high, sample[key]);

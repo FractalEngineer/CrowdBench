@@ -257,6 +257,7 @@ test("preserves playback timing, source timestamps and recording profile", () =>
       escTelemetryInvalidPct: [0],
       escTelemetryRejected: [0],
     });
+    if (!("samples" in record)) throw Error("Expected a run");
     record.samples[1].commandTimeMs = 51;
     expect(read).toThrow();
   }

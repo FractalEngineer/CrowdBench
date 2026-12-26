@@ -1,3 +1,4 @@
+import { measurementCount } from "./charts";
 import { repo, recordFor } from "./community";
 import type { Entry } from "./types";
 import { display, format, stator } from "./Setup";
@@ -31,13 +32,15 @@ export async function issueDraft(
     .join(" ")
     .replace(/\s+/g, " ")
     .trim();
-  const heading = [
-    Array.from(motor).slice(0, 100).join(""),
-    stator(entry),
-    format("kv", String(entry.kv)) + " KV",
-    propeller,
-    entry.cells + "S",
-  ].join(" · ");
+  const heading =
+    (entry.layers ? "3D VBat · " + entry.layers.length + " runs · " : "") +
+    [
+      Array.from(motor).slice(0, 100).join(""),
+      stator(entry),
+      format("kv", String(entry.kv)) + " KV",
+      propeller,
+      entry.cells + "S",
+    ].join(" · ");
   const digest = await fingerprint(body);
   const link = (data: string) =>
     repo +
@@ -47,7 +50,7 @@ export async function issueDraft(
       body: [
         "### " + heading.replace(/[\\`*_[\]<>@]/g, "\\$&"),
         "",
-        entry.samples.length +
+        measurementCount(entry) +
           " samples · " +
           (entry.samples.at(-1)!.t / 1000).toFixed(2) +
           " s",

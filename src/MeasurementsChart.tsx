@@ -52,6 +52,7 @@ export function MetricSelector({
   selected,
   onChange,
   unit,
+  ariaPrefix = "Show",
   showMotorTelemetry = false,
   smooth = false,
   onSmoothChange,
@@ -61,6 +62,7 @@ export function MetricSelector({
   selected: Metric[];
   onChange: (m: Metric[]) => void;
   unit: LoadUnit;
+  ariaPrefix?: string;
   showMotorTelemetry?: boolean;
   smooth?: boolean;
   onSmoothChange?: (value: boolean) => void;
@@ -75,7 +77,7 @@ export function MetricSelector({
           <label key={key} style={{ color: metrics[key].color }}>
             <input
               type="checkbox"
-              aria-label={`Show ${metrics[key].label}`}
+              aria-label={`${ariaPrefix} ${metrics[key].label}`}
               checked={selected.includes(key)}
               onChange={(e) =>
                 onChange(
@@ -461,7 +463,7 @@ export function efficiencySeries(samples: Sample[]) {
     return count ? (sums[end] - sums[start]) / count : undefined;
   });
 }
-function measurementValue(
+export function measurementValue(
   sample: Sample | undefined,
   key: Metric,
   motor: number | undefined,

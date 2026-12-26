@@ -1,4 +1,5 @@
-import { useEffect, useRef, useState } from "react";
+import { measurementCount } from "./charts";
+import { useEffect, useRef, useState, useMemo } from "react";
 import { recordFor, validateRecord } from "./community";
 import type { Entry } from "./types";
 import { stator, display, format } from "./Setup";
@@ -16,21 +17,24 @@ export function Review({ entry, close }: { entry: Entry; close: () => void }) {
     dialog.current?.showModal();
   }, []);
   const filename = entry.id + ".json";
-  const body = JSON.stringify(recordFor(entry));
-  let issue = "";
-  try {
-    validateRecord(body, filename);
-    if (new Blob([body]).size > 25000000)
-      issue = "This recording exceeds GitHub’s 25 MB attachment limit.";
-    if (
-      /^(Simulator|Synthetic example)|· (aborted|interrupted) ·/.test(
-        entry.info,
+  const body = useMemo(() => JSON.stringify(recordFor(entry)), [entry]);
+  const issue = useMemo(() => {
+    let issue = "";
+    try {
+      validateRecord(body, filename);
+      if (new Blob([body]).size > 25000000)
+        issue = "This recording exceeds GitHub’s 25 MB attachment limit.";
+      if (
+        /^(Simulator|Synthetic example)|· (aborted|interrupted) ·/.test(
+          entry.info,
+        )
       )
-    )
-      issue = "Only completed hardware runs can be submitted.";
-  } catch (e) {
-    issue = (e as Error).message;
-  }
+        issue = "Only completed hardware runs can be submitted.";
+    } catch (e) {
+      issue = (e as Error).message;
+    }
+    return issue;
+  }, [body, entry.info, filename]);
   useEffect(() => {
     let live = true;
     if (!issue)
@@ -64,10 +68,12 @@ export function Review({ entry, close }: { entry: Entry; close: () => void }) {
         {entry.motorBrand} {entry.motor}
       </strong>{" "}
       · {stator(entry)} · {format("kv", String(entry.kv))} KV ·{" "}
-      {display(entry, "prop")} · {entry.samples.length} samples
+      {display(entry, "prop")} ·{" "}
+      {entry.layers && entry.layers.length + " voltage layers · "}
+      {measurementCount(entry)} samples
       <p>
         GitHub will credit the account you use to create the issue. Your issue
-        and data will be public. Check the run name and notes for private
+        and data will be public. Check the title and notes for private
         information.
       </p>
       <details>
@@ -77,7 +83,7 @@ export function Review({ entry, close }: { entry: Entry; close: () => void }) {
       {issue || failure ? (
         <p role="alert">{issue || failure}</p>
       ) : !draft ? (
-        <p>Preparing run…</p>
+        <p>Preparing submission…</p>
       ) : (
         <>
           {inline ? (
@@ -89,14 +95,15 @@ export function Review({ entry, close }: { entry: Entry; close: () => void }) {
           ) : (
             <>
               <p>
-                {!fallback && "This run is too large for the issue link. "}{" "}
+                {!fallback &&
+                  "This recording is too large for the issue link. "}{" "}
                 CrowdBench will check that the attached file matches your
                 recording before publication.
               </p>
               <ol>
                 <li>
-                  Submit to download your run and open a prefilled GitHub issue.
-                  Sign in if prompted.
+                  Submit to download your recording and open a prefilled GitHub
+                  issue. Sign in if prompted.
                 </li>
                 <li>
                   Drag the downloaded <strong>CrowdBench JSON</strong> file into

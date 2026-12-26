@@ -194,3 +194,33 @@ test("an embedded issue passes the same checks and /approve resolves its recordi
     await fingerprint(JSON.stringify(recordFor(record))),
   );
 });
+
+test("a staged 3D chart is checked as one recording with all voltage layers", async () => {
+  const { check } = await import("./check-run.mjs");
+  const { recordFor, validateRecord, community } =
+    await import("../src/community");
+  const { chartLog, chartKind } = await import("../src/charts");
+  const log = chartLog({
+    kind: chartKind,
+    name: "Voltage sweep",
+    layers: [3, 3.4, 4.2].map((voltage) => ({
+      profile: {
+        points: [
+          { timeMs: 0, throttle: 0 },
+          { timeMs: 500, throttle: 50 },
+        ],
+      },
+      selected: [0],
+      samples: [
+        { t: 0, voltage, throttle: 0 },
+        { t: 500, voltage, throttle: 50 },
+      ],
+    })),
+  });
+  const entry = { ...community[0], ...log, id: crypto.randomUUID() };
+  const staged = stage(JSON.stringify(recordFor(entry)), event.issue);
+  const result = await check(event.issue, validateRecord, () => staged);
+  expect(result.label).toBe("Ready for review");
+  expect(result.entry.layers).toHaveLength(3);
+  expect(result.entry.submittedBy).toBe("Pilot");
+});

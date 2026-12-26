@@ -271,10 +271,10 @@ export function SetupFields({
     <>
       <div className="setup-grid">
         <div>
-          <span>Run name</span>
+          <span>{draft.layers ? "Chart title" : "Run name"}</span>
           <ComboBox
             required
-            label="Run name"
+            label={draft.layers ? "Chart title" : "Run name"}
             name="name"
             options={suggestions(entries, "name")}
             value={name}

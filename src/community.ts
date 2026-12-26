@@ -1,3 +1,4 @@
+import { chartKind, chartLog } from "./charts";
 import { setupFields, fields, readSetup } from "./Setup";
 import { normalize, type Entry } from "./types";
 export const repo = "https://github.com/FractalEngineer/CrowdBench";
@@ -8,6 +9,19 @@ export function recordFor(e: Entry) {
       e[key as keyof Entry],
     ]),
   );
+  if (e.layers)
+    return {
+      id: e.id.replace(/^public-/, ""),
+      name: e.name,
+      ...setup,
+      kind: chartKind,
+      layers: e.layers.map(({ selected, timing, profile, samples }) => ({
+        selected,
+        timing,
+        profile,
+        samples,
+      })),
+    };
   return {
     id: e.id,
     name: e.name,
@@ -39,6 +53,39 @@ export function validateRecord(
       Number.isNaN(Date.parse(e.submittedAt)))
   )
     throw Error("Missing submission date.");
+  if (e.kind === chartKind) {
+    const { kind, layers, ...header } = e;
+    if (
+      !Array.isArray(layers) ||
+      layers.length < 2 ||
+      ["samples", "selected", "timing", "profile"].some((k) => k in header)
+    )
+      throw Error("Invalid chart layers.");
+    const checked = layers.map((layer) => {
+      if (
+        !layer ||
+        Object.keys(layer).some(
+          (k) => !["selected", "timing", "profile", "samples"].includes(k),
+        ) ||
+        !layer.profile ||
+        Object.keys(layer.profile).some((k) => k !== "points") ||
+        !Array.isArray(layer.profile.points) ||
+        layer.profile.points.some(
+          (p: any) =>
+            !p ||
+            Object.keys(p).some((k) => !["timeMs", "throttle"].includes(k)),
+        )
+      )
+        throw Error("Unexpected chart layer fields.");
+      return validateRecord(
+        JSON.stringify({ ...header, ...layer }),
+        file,
+        published,
+      );
+    });
+    const chart = chartLog(e);
+    return { ...checked[0], ...chart, id: "public-" + e.id };
+  }
   const allowed = new Set([
     "id",
     "name",
@@ -113,6 +160,9 @@ const files = import.meta.glob("../runs/*.json", {
   query: "?raw",
   import: "default",
 });
-export const community = Object.entries(files).map(([file, text]) =>
+const records = Object.entries(files).map(([file, text]) =>
   validateRecord(String(text), file.split("/").pop()!, true),
 );
+
+export const community = records.filter((e) => !e.layers);
+export const communityCharts = records.filter((e) => e.layers);

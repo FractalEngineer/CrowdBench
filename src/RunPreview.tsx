@@ -1,3 +1,5 @@
+import { ChartPlot } from "./ChartLibrary";
+import { measurementCount } from "./charts";
 import { useEffect, useState } from "react";
 import { unpack } from "./issue";
 import { validateRecord } from "./community";
@@ -64,26 +66,32 @@ export function RunPreview({ payload }: { payload: string }) {
                   <span>Awaiting review</span>
                 </div>
                 <p>
-                  {entry.name} · {entry.samples.length} samples
+                  {entry.name} · {measurementCount(entry)} samples
                 </p>
-                <MetricSelector
-                  selected={metrics}
-                  onChange={show}
-                  unit="g"
-                  showMotorTelemetry={!!entry.motors.length}
-                  smooth={smooth}
-                  onSmoothChange={setSmooth}
-                  zoomed={!!zoom}
-                  onResetZoom={() => setZoom(undefined)}
-                />
-                <MeasurementsChart
-                  series={[entry]}
-                  selected={metrics}
-                  unit="g"
-                  smooth={smooth}
-                  zoom={zoom}
-                  onZoomChange={setZoom}
-                />
+                {entry.layers ? (
+                  <ChartPlot entries={[entry]} theme="dark" />
+                ) : (
+                  <>
+                    <MetricSelector
+                      selected={metrics}
+                      onChange={show}
+                      unit="g"
+                      showMotorTelemetry={!!entry.motors.length}
+                      smooth={smooth}
+                      onSmoothChange={setSmooth}
+                      zoomed={!!zoom}
+                      onResetZoom={() => setZoom(undefined)}
+                    />
+                    <MeasurementsChart
+                      series={[entry]}
+                      selected={metrics}
+                      unit="g"
+                      smooth={smooth}
+                      zoom={zoom}
+                      onZoomChange={setZoom}
+                    />
+                  </>
+                )}
               </section>
               <section className="panel">
                 <h2>Test setup</h2>

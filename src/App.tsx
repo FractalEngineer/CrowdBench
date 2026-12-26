@@ -1,3 +1,13 @@
+import { parseImport } from "./import";
+import { ChartLibrary, ChartPlot } from "./ChartLibrary";
+import type { SavedView } from "./SweepViewer";
+import {
+  findCharts,
+  readChart,
+  type LocalChart,
+  measurementCount,
+} from "./charts";
+import { communityCharts } from "./community";
 import { libraryRows, isCommunity, type LibraryRow } from "./library";
 import { community, repo } from "./community";
 import { Review } from "./Review";
@@ -12,6 +22,7 @@ import {
 } from "react";
 import {
   Activity,
+  Box,
   Upload,
   PanelLeftOpen,
   PanelLeftClose,
@@ -42,7 +53,6 @@ import {
   library,
   browserRuns,
   readRun,
-  parse,
   examples,
   type Entry,
   type Log,
@@ -53,7 +63,6 @@ import {
   SetupFields,
   FilterPanel,
   fields,
-  setupValues,
   restore,
   readSetup,
   display,
@@ -117,6 +126,11 @@ function download(entry: Entry) {
   setTimeout(() => URL.revokeObjectURL(a.href), 1000);
 }
 export default function App() {
+  const [chartsTab, setChartsTab] = useState(false);
+  const [charts, setCharts] = useState<Entry[]>([]);
+  const [chartIds, selectCharts] = useState<string[]>([]);
+  const chartView = useRef<SavedView>({ name: "Orbit" });
+
   const [review, submit] = useState<Entry | null>(null);
   const [light, theme] = useState(localStorage.theme === "light"),
     [mini, collapse] = useState(
@@ -125,9 +139,11 @@ export default function App() {
   const [entries, setEntries] = useState<Entry[]>([]),
     [ids, select] = useState<string[]>([]),
     [ready, loaded] = useState(false);
+  const setups = useMemo(() => [...entries, ...charts], [entries, charts]);
   const [adding, add] = useState(false),
     [draft, edit] = useState<(Log & Partial<Entry>) | null>(null),
     [queue, setQueue] = useState<Log[]>([]);
+  const [localCharts, setLocalCharts] = useState<LocalChart[]>([]);
   const [runs, list] = useState<any[] | null>(null),
     [error, warn] = useState(""),
     [busy, setBusy] = useState(false);
@@ -159,9 +175,7 @@ export default function App() {
     }
   }
   const [zoom, setZoom] = useState<TimeRange | undefined>(undefined);
-  useEffect(() => {
-    setZoom(undefined);
-  }, [ids]);
+
   const [visibleColumns, setVisibleColumns] = useState<Key[]>(initialColumns);
   const [fieldMenu, setFieldMenu] = useState(false);
   const [comparisonHeight, setComparisonHeight] = useState(
@@ -239,7 +253,11 @@ export default function App() {
   useEffect(() => {
     void perform(async () => {
       const db = await library();
-      const items: Entry[] = (await db.getAll("entries")).map(restore);
+      const local: Entry[] = (await db.getAll("entries")).map(restore);
+      const items = local.filter((e) => !e.layers);
+      const chartList = [...local.filter((e) => e.layers), ...communityCharts];
+      setCharts(chartList);
+      selectCharts(chartList.slice(0, 1).map((e) => e.id));
       db.close();
       items.push(...community);
       setEntries(items);
@@ -274,7 +292,7 @@ export default function App() {
   useEffect(() => {
     if (clearSelectionRef.current)
       clearSelectionRef.current.indeterminate = ids.length > 1;
-  }, [ids.length]);
+  }, [ids.length, chartsTab, adding]);
   useEffect(() => {
     if (adding) return;
     const node = workspaceRef.current;
@@ -285,7 +303,7 @@ export default function App() {
     const observer = new ResizeObserver(update);
     observer.observe(node);
     return () => observer.disconnect();
-  }, [adding, ready]);
+  }, [adding, ready, chartsTab]);
   function setColumns(next: Key[]) {
     const ordered = keys.filter((key) => next.includes(key));
     setVisibleColumns(ordered);
@@ -359,40 +377,33 @@ export default function App() {
     e.preventDefault();
     resizeComparison(next);
   }
-  function navigate(next: boolean, item: Entry | null = null) {
+  function navigate(
+    next: boolean,
+    item: Entry | null = null,
+    chartsMode = chartsTab,
+  ) {
+    setChartsTab(chartsMode);
     add(next);
     edit(item);
     setQueue([]);
     warn("");
     list(null);
+    setLocalCharts([]);
     window.scrollTo(0, 0);
   }
-  async function files(input: FileList | File[]) {
+  async function findLocal() {
+    const [recordings, sweeps] = await Promise.all([
+      browserRuns(entries),
+      findCharts(),
+    ]);
+    list(recordings);
+    setLocalCharts(sweeps);
+  }
+  async function files(input: File[]) {
     const logs = [];
     for (const file of input) {
       try {
-        const text = await file.text(),
-          log = parse(text, file.name);
-        if (text.trimStart().startsWith("{")) {
-          const raw = JSON.parse(text);
-          if (raw.id && raw.cells && raw.esc)
-            Object.assign(log, setupValues(raw), {
-              info: String(raw.info ?? ""),
-              motorConnection:
-                raw.motorConnection === "Plugged" ||
-                raw.motorConnection === "Soldered"
-                  ? raw.motorConnection
-                  : Number(raw.diameter) >= 12
-                    ? "Soldered"
-                    : "Plugged",
-              submittedAt:
-                typeof raw.submittedAt === "string" &&
-                !Number.isNaN(Date.parse(raw.submittedAt))
-                  ? raw.submittedAt
-                  : undefined,
-            });
-        }
-        logs.push(log);
+        logs.push(parseImport(await file.text(), file.name));
       } catch (e) {
         throw Error(file.name + " · " + (e as Error).message);
       }
@@ -407,7 +418,7 @@ export default function App() {
   }, [draft]);
   async function save(form: FormData) {
     if (!draft) return;
-    const setup = readSetup(form, entries);
+    const setup = readSetup(form, setups);
     const entry = {
       ...draft,
       ...setup,
@@ -424,16 +435,41 @@ export default function App() {
     const db = await library();
     await db.put("entries", entry);
     db.close();
-    setEntries([entry, ...entries.filter((e) => e.id !== entry.id)]);
-    if (!draft.id) {
-      select([entry.id, ...(demo ? [] : ids)].slice(0, 3));
-      search("");
-      change({});
+    if (entry.layers) {
+      setCharts([entry, ...charts.filter((e) => e.id !== entry.id)]);
+      if (!draft.id) selectCharts([entry.id]);
+    } else {
+      setEntries([entry, ...entries.filter((e) => e.id !== entry.id)]);
+      if (!draft.id) {
+        select([entry.id, ...(demo ? [] : ids)].slice(0, 3));
+        search("");
+        change({});
+      }
     }
     if (queue.length) {
       edit({ ...setup, notes: "", ...queue[0] });
       setQueue(queue.slice(1));
-    } else navigate(false);
+    } else navigate(false, null, !!entry.layers);
+  }
+  async function renameChart(entry: Entry) {
+    const db = await library();
+    try {
+      await db.put("entries", entry);
+    } finally {
+      db.close();
+    }
+    setCharts((current) => current.map((e) => (e.id === entry.id ? entry : e)));
+  }
+  async function deleteChart(row: LibraryRow) {
+    if (isCommunity(row.entry)) return;
+    const db = await library();
+    try {
+      await db.delete("entries", row.id);
+    } finally {
+      db.close();
+    }
+    setCharts((current) => current.filter((e) => e.id !== row.id));
+    selectCharts((ids) => ids.filter((id) => id !== row.id));
   }
   async function remove(row: LibraryRow) {
     const e = row.entry;
@@ -495,13 +531,23 @@ export default function App() {
         <nav>
           <button
             title="Run library"
-            className={!adding ? "nav-active" : ""}
+            className={!chartsTab && !adding ? "nav-active" : ""}
             disabled={busy}
-            onClick={() => navigate(false)}
+            onClick={() => navigate(false, null, false)}
           >
             <Activity size={17} />
             <span className="nav-label">Run library</span>
             <span className="count">{entries.length}</span>
+          </button>
+          <button
+            title="3D charts"
+            className={chartsTab && !adding ? "nav-active" : ""}
+            disabled={busy}
+            onClick={() => navigate(false, null, true)}
+          >
+            <Box size={17} />
+            <span className="nav-label">3D charts</span>
+            <span className="count">{charts.length}</span>
           </button>
           <button
             title="Import runs"
@@ -544,7 +590,9 @@ export default function App() {
               ? draft?.id
                 ? "Edit setup"
                 : "Import runs"
-              : "Run library"}
+              : chartsTab
+                ? "3D charts"
+                : "Run library"}
           </h1>
           <div className="actions">
             {!adding && (
@@ -585,17 +633,25 @@ export default function App() {
                 <div className="section-heading">
                   <h2>Test setup</h2>
                   <span>
-                    {draft.samples.length} samples ·{" "}
+                    {measurementCount(draft)} samples ·{" "}
                     {(draft.samples.at(-1)!.t / 1000).toFixed(2)} s
                   </span>
                 </div>
                 <p>{draft.info}</p>
-                <SetupFields draft={draft} entries={entries} />
+                {draft.layers && (
+                  <ChartPlot
+                    entries={[draft]}
+                    theme={light ? "light" : "dark"}
+                  />
+                )}
+                <SetupFields draft={draft} entries={setups} />
                 <div className="actions">
                   <button disabled={busy} className="primary">
                     {queue.length
                       ? "Save and continue (" + queue.length + " left)"
-                      : "Save run"}
+                      : draft.layers
+                        ? "Save chart"
+                        : "Save run"}
                   </button>
                   <button
                     type="button"
@@ -614,14 +670,14 @@ export default function App() {
                   onDrop={(e) => {
                     e.preventDefault();
                     const input = Array.from(e.dataTransfer.files);
-                    void perform(() => files(input));
+                    if (!busy) void perform(() => files(input));
                   }}
                 >
                   <FileUp size={32} />
-                  <h2>Drop BetaBench logs here</h2>
+                  <h2>Drop runs or 3D charts here</h2>
                   <p>
-                    Choose one or more CSV or JSON files. Runs stay in this
-                    browser.
+                    Choose CSV or JSON runs and 3D chart JSON files together.
+                    Review each setup before saving.
                   </p>
                   <button
                     disabled={busy}
@@ -637,8 +693,9 @@ export default function App() {
                     multiple
                     accept=".csv,.json"
                     onChange={(e) => {
-                      const input = e.target.files;
-                      if (input) void perform(() => files(input));
+                      const input = Array.from(e.target.files ?? []);
+                      e.target.value = "";
+                      if (input.length) void perform(() => files(input));
                     }}
                   />
                 </section>
@@ -646,28 +703,41 @@ export default function App() {
                   <div className="section-heading">
                     <Database size={17} />
                     <h2>BetaBench history</h2>
-                    <button
-                      disabled={busy}
-                      onClick={() =>
-                        perform(async () => list(await browserRuns(entries)))
-                      }
-                    >
-                      Find local runs
+                    <button disabled={busy} onClick={() => perform(findLocal)}>
+                      Find local runs and charts
                     </button>
                   </div>
                   <p>
-                    Copy runs from{" "}
+                    Copy runs and 3D charts from{" "}
                     <a href="/Betabench/" target="_blank">
                       BetaBench
                     </a>{" "}
                     in this browser profile. Originals stay unchanged.
                   </p>
-                  {runs?.length === 0 && (
+                  {runs?.length === 0 && !localCharts.length && (
                     <p>
-                      No saved runs found. Open this site in the Chrome profile
-                      you recorded with or upload an export.
+                      No saved runs or charts found. Open this site in the
+                      Chrome profile you recorded with or upload an export.
                     </p>
                   )}
+                  {localCharts.length > 0 && <h3>3D charts</h3>}
+                  {localCharts.map((c) => (
+                    <div className="local" key={c.id}>
+                      <div>
+                        <strong>{c.name}</strong>
+                        {c.description && <p>{c.description}</p>}
+                      </div>
+                      <button
+                        disabled={busy}
+                        onClick={() =>
+                          void perform(async () => edit(await readChart(c)))
+                        }
+                      >
+                        Use chart
+                      </button>
+                    </div>
+                  ))}
+                  {!!runs?.length && <h3>Runs</h3>}
                   {runs?.map((r) => (
                     <div className="local" key={r.id}>
                       <div>
@@ -693,6 +763,20 @@ export default function App() {
                 </section>
               </>
             )
+          ) : chartsTab ? (
+            <ChartLibrary
+              entries={charts}
+              ids={chartIds}
+              select={selectCharts}
+              theme={light ? "light" : "dark"}
+              view={chartView.current}
+              busy={busy}
+              perform={perform}
+              rename={renameChart}
+              remove={deleteChart}
+              edit={(item) => navigate(true, item, true)}
+              publish={submit}
+            />
           ) : (
             <>
               {demo && (
@@ -708,12 +792,10 @@ export default function App() {
                   <button
                     onClick={() => {
                       navigate(true);
-                      void perform(async () =>
-                        list(await browserRuns(entries)),
-                      );
+                      void perform(findLocal);
                     }}
                   >
-                    Find local runs
+                    Find local runs and charts
                   </button>
                 </div>
               )}

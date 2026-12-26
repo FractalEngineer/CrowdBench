@@ -183,7 +183,7 @@ try {
 
   const communityCount = await p.locator(".runs .public-status").count();
   if (communityCount) await click("Import runs");
-  await click("Find local runs");
+  await click("Find local runs and charts");
   await click("Use run");
   await expect(p.locator("[name=submittedBy]")).toHaveCount(0);
   for (const [k, v] of Object.entries({
@@ -298,7 +298,7 @@ try {
   await expect(p.locator("dialog input")).toHaveCount(0);
   await click("Close");
   await click("Import runs");
-  await click("Find local runs");
+  await click("Find local runs and charts");
   await expect(p.getByText("In library", { exact: true })).toBeVisible();
 
   await p.locator("#files").setInputFiles({

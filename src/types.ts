@@ -169,6 +169,7 @@ export function backfillLegacyHxTimeline(samples: Sample[]) {
   return samples;
 }
 export type Log = {
+  layers?: import("./sweep").Run[];
   sourceId?: string;
   timing?: "profile-monotonic-v1" | "profile-synchronous-v1";
   profile?: { points: ProfilePoint[] };

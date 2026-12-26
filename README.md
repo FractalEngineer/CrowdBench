@@ -15,7 +15,7 @@ _Three published hardware runs compared in the browser. The first selected run i
 
 Open CrowdBench in the Chrome profile you use for BetaBench. The community library is read-only and works without a flight controller. Use **Run library** to browse it or **Import runs** to add your own recordings.
 
-To bring in a recording, choose **Find local runs** to copy a saved BetaBench run from the same browser profile and origin. Originals are left unchanged. For recordings from another device or origin, choose **Choose files** and add BetaBench CSV or JSON exports. Drop one or more files, or select them together. Multiple recordings are reviewed in sequence.
+To bring in a recording, choose **Find local runs and charts** to copy a saved BetaBench run from the same browser profile and origin. Originals are left unchanged. For recordings from another device or origin, choose **Choose files** and add BetaBench CSV or JSON exports. Drop one or more files, or select them together. Runs and 3D charts can be imported together and reviewed in sequence.
 
 After import, complete **Test setup** before saving. Only motor model, propeller model and notes are optional. **Reuse setup** copies matching hardware and test details from earlier runs, while suggestions in each field come from the existing library. Changing a propeller unit converts the value. Checking **AIO** links the ESC and FC brand and model while keeping their firmware fields independent.
 
@@ -24,6 +24,14 @@ After import, complete **Test setup** before saving. Only motor model, propeller
 _Imported run showing the hardware, ESC, FC and test setup fields. Suggestions come from existing imports and published runs._
 
 Runs remain in this browser until opened as a GitHub submission. CrowdBench stores measurement channels, setup details and local edits in IndexedDB on its own origin. Other pages on the same origin share browser storage access. Download JSON from a local row before clearing site data, and keep the original BetaBench logs for raw device and calibration data.
+
+## 3D voltage charts
+
+Open **Import runs** and choose **Find local runs and charts**, then **Use chart** to copy a saved BetaBench chart from the same browser profile and origin. For a different device or origin, use **JSON** on the BetaBench chart row and drop that file into CrowdBench. Preview the sweep, complete the hardware setup shared by its runs and choose **Save chart**. Only group runs made with the same setup.
+
+The **3D charts** tab lists local and community charts separately from individual runs. Click a local title to rename it. Enter or clicking away saves it, and Escape cancels. Check several charts to overlay them. A single surface uses a heatmap. Multiple charts use colored nets, and multiple measurements share a peak scale per metric across the selected charts. Hover to see original values. Drag to rotate, scroll to zoom or use the preset views.
+
+Choose **Publish** on a local chart to review its public JSON and prepare one GitHub submission covering all voltage layers. The same review, attribution and 25 MB file limit apply as for individual runs. The chart title, setup, setup notes, profiles and measurements are public. Original run notes, device IDs and calibration records are excluded. After approval the chart appears in **3D charts**.
 
 ## Library and comparison
 

@@ -25,7 +25,12 @@ export function libraryRows(entries: Entry[], demo = false) {
               (e) =>
                 setupKeys.every((k) => k === "notes" || e[k] === entry[k]) &&
                 String(e.motors) === String(entry.motors) &&
-                sameTrace(e.samples, entry.samples),
+                sameTrace(e.samples, entry.samples) &&
+                e.layers?.length === entry.layers?.length &&
+                (!e.layers ||
+                  e.layers.every((layer, i) =>
+                    sameTrace(layer.samples, entry.layers![i].samples),
+                  )),
             ) ?? []);
     const publishedCopy = remote
       ? entry

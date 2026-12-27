@@ -447,6 +447,26 @@ try {
   await clearSelection.click();
   await expect(p.locator(".runs tr.picked")).toHaveCount(0);
   await expect(clearSelection).toBeDisabled();
+  await click("3D charts");
+  await p.locator(".sweep-graph").waitFor();
+  const chartLegend = p.locator(".comparison-panel > .legend button");
+  await expect(chartLegend).toHaveCount(1);
+  await expect(chartLegend.first()).toContainText("#1 Community ·");
+  const chartTable = p.locator(".runs");
+  await expect(chartTable.locator("tbody tr")).toHaveCount(3);
+  await expect(chartTable.locator("thead")).toContainText("Chart");
+  await expect(chartTable.locator("thead")).toContainText("Voltage layers");
+  await chartTable
+    .locator('tbody input[type="checkbox"]:not(:checked)')
+    .first()
+    .check();
+  await expect(chartLegend).toHaveCount(2);
+  await expect(chartLegend.nth(1).locator("svg path")).toHaveAttribute(
+    "stroke-dasharray",
+    "7 4",
+  );
+  await chartLegend.nth(1).click();
+  await expect(chartLegend).toHaveCount(1);
   await p.setViewportSize({ width: 3840, height: 1600 });
   await p.waitForTimeout(300);
   const wideContent = await p.locator(".content").boundingBox();

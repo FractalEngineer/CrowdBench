@@ -462,6 +462,13 @@ export default function App() {
   }
   async function deleteChart(row: LibraryRow) {
     if (isCommunity(row.entry)) return;
+    const message = row.publishedCopy
+      ? "Delete the local copy of “" +
+        row.entry.name +
+        "”? The community chart will remain available." +
+        (row.edited ? " Local edits will be lost." : "")
+      : "Delete “" + row.entry.name + "” from CrowdBench on this device?";
+    if (!confirm(message)) return;
     const db = await library();
     try {
       await db.delete("entries", row.id);

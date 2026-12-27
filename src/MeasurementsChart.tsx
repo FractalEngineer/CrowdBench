@@ -548,6 +548,30 @@ export function percentDifference(
     return undefined;
   return ((value - baseline) / Math.abs(baseline)) * 100;
 }
+export function deltaReadout(
+  value: number | undefined,
+  baseline: number | undefined,
+) {
+  const delta = percentDifference(value, baseline);
+  const neutral = delta !== undefined && Math.abs(delta) < 0.05;
+  return {
+    delta,
+    className:
+      delta === undefined || neutral
+        ? ""
+        : delta > 0
+          ? "delta-up"
+          : delta < 0
+            ? "delta-down"
+            : "",
+    label:
+      delta === undefined
+        ? "—"
+        : neutral
+          ? "0.0%"
+          : `${delta > 0 ? "+" : ""}${delta.toFixed(1)}%`,
+  };
+}
 type PixelScale = (value: number) => number | undefined;
 type PlotAreaBox = {
   x: number;
@@ -887,31 +911,13 @@ function ChartTooltip({
                   </span>
                 </th>
                 {values.map((value, index) => {
-                  const delta =
-                    index === 0
-                      ? undefined
-                      : percentDifference(value, baseline);
-                  const neutral = delta !== undefined && Math.abs(delta) < 0.05;
+                  const change = deltaReadout(value, baseline);
                   return (
                     <td key={series[index].id}>
                       <strong>{formatMeasurement(value, metric)}</strong>
                       {index > 0 && (
-                        <small
-                          className={
-                            delta === undefined || neutral
-                              ? ""
-                              : delta > 0
-                                ? "delta-up"
-                                : delta < 0
-                                  ? "delta-down"
-                                  : ""
-                          }
-                        >
-                          {delta === undefined
-                            ? "—"
-                            : neutral
-                              ? "0.0%"
-                              : `${delta > 0 ? "+" : ""}${delta.toFixed(1)}%`}
+                        <small className={change.className}>
+                          {change.label}
                         </small>
                       )}
                     </td>

@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import {
   chartEfficiency,
+  deltaReadout,
   efficiencySeries,
   metricTimeMs,
   nearestPlottedPoint,
@@ -245,5 +246,26 @@ describe("locked chart pointer", () => {
     });
     expect(nearest?.curve.key).toBe("current-line");
     expect(nearest?.point.sampleIndex).toBe(0);
+  });
+});
+
+describe("comparison delta readout", () => {
+  it("uses the same sign, rounding and neutral threshold as run comparison", () => {
+    expect(deltaReadout(110, 100)).toMatchObject({
+      className: "delta-up",
+      label: "+10.0%",
+    });
+    expect(deltaReadout(90, 100)).toMatchObject({
+      className: "delta-down",
+      label: "-10.0%",
+    });
+    expect(deltaReadout(100.04, 100)).toMatchObject({
+      className: "",
+      label: "0.0%",
+    });
+    expect(deltaReadout(undefined, 100)).toMatchObject({
+      className: "",
+      label: "—",
+    });
   });
 });

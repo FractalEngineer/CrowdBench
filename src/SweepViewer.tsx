@@ -38,7 +38,7 @@ const palette = [
   "#ff5757",
   "#84cc16",
 ];
-const patterns = ["solid", "dash", "dot", "dashdot"] as const;
+const patterns = ["solid", "dash", "dot"] as const;
 function chartColor(index: number) {
   return palette[index % palette.length];
 }
@@ -59,12 +59,14 @@ export function Viewer({
   charts,
   unit,
   theme,
+  compact = false,
 }: {
   savedView: SavedView;
   entries: SweepEntry[];
   charts: Chart[];
   unit: LoadUnit;
   theme: string;
+  compact?: boolean;
 }) {
   const rows = charts[0].rows;
   const motors = [
@@ -172,7 +174,13 @@ export function Viewer({
     ? "% of measurement peak"
     : layers[0]?.label.replace(/^#\d+ · /, "");
   const rendered = useRef<
-    { plot: PlotlyHTMLElement; purge: () => void; revision: number } | undefined
+    | {
+        plot: PlotlyHTMLElement;
+        purge: () => void;
+        resize: () => void;
+        revision: number;
+      }
+    | undefined
   >(undefined);
   // Plotly stores orthographic zoom in aspectratio and pan/rotation in camera.
   // Keep both even when the last trace is hidden and its canvas is removed.
@@ -259,6 +267,7 @@ export function Viewer({
           rendered.current = {
             plot,
             purge: () => P.purge(el),
+            resize: () => P.Plots.resize(el),
             revision: view.revision,
           };
           setPlot(plot);
@@ -274,22 +283,41 @@ export function Viewer({
       active = false;
     };
   }, [layers, axes, view, label, theme, hasFaces, savedView]);
+  useEffect(() => {
+    const el = graph.current;
+    if (!el || !hasFaces) return;
+    let frame = 0;
+    const observer = new ResizeObserver(() => {
+      cancelAnimationFrame(frame);
+      frame = requestAnimationFrame(() => {
+        const current = rendered.current;
+        if (current) current.resize();
+      });
+    });
+    observer.observe(el);
+    return () => {
+      cancelAnimationFrame(frame);
+      observer.disconnect();
+    };
+  }, [hasFaces]);
   return (
     <>
-      <div className="actions chart-legend">
-        {charts.map(({ id }, index) => (
-          <strong
-            key={id}
-            style={{
-              borderColor:
-                comparing && !multi ? chartColor(index) : "var(--border)",
-            }}
-          >
-            #{index + 1} {entries.find((e) => e.id === id)?.name}{" "}
-            {charts.length > 1 && " · " + pattern(index)}
-          </strong>
-        ))}
-      </div>
+      {!compact && (
+        <div className="actions chart-legend">
+          {charts.map(({ id }, index) => (
+            <strong
+              key={id}
+              style={{
+                borderColor:
+                  comparing && !multi ? chartColor(index) : "var(--border)",
+              }}
+            >
+              #{index + 1} {entries.find((e) => e.id === id)?.name}{" "}
+              {charts.length > 1 && " · " + pattern(index)}
+            </strong>
+          ))}
+        </div>
+      )}
       <div className="section-heading">
         <div className="actions">
           <MetricSelector
@@ -357,34 +385,40 @@ export function Viewer({
         </div>
       )}
       {error && <p role="alert">{error}</p>}
-      <p>
-        Drag to rotate · Scroll to zoom · Shift-drag to pan · Click a point to
-        lock the cursor
-      </p>
-      {charts.map(({ id, rows }, index) => (
-        <details key={id}>
-          <summary>
-            #{index + 1} · {rows.length} runs · First positive VBat reading per
-            run · Missing current leaves gaps in current, power and efficiency
-          </summary>
-          {rows.map(({ run, voltage }) => {
-            const lost = run.samples.filter(lostBattery);
-            return (
-              <p key={voltage}>
-                <strong>{voltage.toFixed(2)} V</strong> · {run.samples.length}{" "}
-                samples ·{" "}
-                {lost.length > 0 && (
-                  <span className="rate-hint">
-                    Current unavailable for {lost.length}/{run.samples.length}{" "}
-                    samples, first at {(lost[0].t / 1000).toFixed(2)} s (
-                    {lost[0].voltage?.toFixed(2)} V)
-                  </span>
-                )}
-              </p>
-            );
-          })}
-        </details>
-      ))}
+      {!compact && (
+        <>
+          <p>
+            Drag to rotate · Scroll to zoom · Shift-drag to pan · Click a point
+            to lock the cursor
+          </p>
+          {charts.map(({ id, rows }, index) => (
+            <details key={id}>
+              <summary>
+                #{index + 1} · {rows.length} runs · First positive VBat reading
+                per run · Missing current leaves gaps in current, power and
+                efficiency
+              </summary>
+              {rows.map(({ run, voltage }) => {
+                const lost = run.samples.filter(lostBattery);
+                return (
+                  <p key={voltage}>
+                    <strong>{voltage.toFixed(2)} V</strong> ·{" "}
+                    {run.samples.length} samples ·{" "}
+                    {lost.length > 0 && (
+                      <span className="rate-hint">
+                        Current unavailable for {lost.length}/
+                        {run.samples.length} samples, first at{" "}
+                        {(lost[0].t / 1000).toFixed(2)} s (
+                        {lost[0].voltage?.toFixed(2)} V)
+                      </span>
+                    )}
+                  </p>
+                );
+              })}
+            </details>
+          ))}
+        </>
+      )}
     </>
   );
 }

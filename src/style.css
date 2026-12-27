@@ -383,6 +383,10 @@ main {
 .metric-selector input {
   accent-color: currentColor;
 }
+.section-heading .metric-selector input {
+  width: 16px;
+  margin-left: 0;
+}
 .metric-selector .chart-smooth-toggle {
   margin-left: auto;
   padding-left: 14px;
@@ -516,6 +520,12 @@ main {
   color: #35c581;
 }
 .tooltip-table td small.delta-down {
+  color: #f07676;
+}
+.chart-pointer-meta .delta-up {
+  color: #35c581;
+}
+.chart-pointer-meta .delta-down {
   color: #f07676;
 }
 .chart-pointer-marker {
@@ -1006,6 +1016,28 @@ p a,
   overflow: hidden;
   text-overflow: ellipsis;
 }
+.runs .chart-title {
+  color: var(--text);
+  font: inherit;
+  font-weight: 600;
+  text-decoration: underline dotted var(--muted);
+  text-underline-offset: 4px;
+}
+.runs .chart-title:hover {
+  color: var(--accent);
+}
+.runs .chart-layer-details {
+  min-width: 210px;
+  white-space: normal;
+}
+.runs .chart-layer-details summary {
+  cursor: pointer;
+}
+.runs .chart-layer-details p {
+  margin: 4px 0;
+  font-size: 12px;
+  white-space: normal;
+}
 .runs .publication {
   --success: #49d391;
   --danger: #ff6969;
@@ -1127,13 +1159,49 @@ dialog strong {
 }
 .comparison-panel > .section-heading,
 .comparison-panel > .metric-selector,
-.comparison-panel > .legend {
+.comparison-panel > .legend,
+.comparison-panel > .chart-instructions {
   flex-shrink: 0;
 }
 .comparison-panel > .chart {
   flex: 1 1 0;
   height: auto;
   min-height: 120px;
+}
+.comparison-panel > .sweep-library {
+  display: flex;
+  flex: 1 1 0;
+  flex-direction: column;
+  min-height: 0;
+  margin-bottom: 0;
+}
+.comparison-panel > .sweep-library > .section-heading {
+  flex-shrink: 0;
+  margin-top: 0;
+}
+.comparison-panel .sweep-graph-shell {
+  display: flex;
+  flex: 1 1 0;
+  min-height: 0;
+}
+.comparison-panel .sweep-graph {
+  flex: 1 1 0;
+  width: auto;
+  min-width: 0;
+  min-height: 160px;
+  height: auto;
+  margin-top: 8px;
+}
+.comparison-panel > .chart-placeholder {
+  flex: 1 1 0;
+  height: auto;
+  min-height: 180px;
+  margin: 8px 0;
+}
+.chart-instructions {
+  margin: 4px 0 0;
+  text-align: center;
+  font-size: 11px;
 }
 .comparison-message {
   flex: 1;
@@ -1443,7 +1511,6 @@ body.resizing-rows {
   min-width: min(220px, calc(100% - 16px));
   max-height: calc(100% - 50px);
   overflow: auto;
-  background: var(--surface);
 }
 .sweep-cursor-table.place-left {
   left: 8px;

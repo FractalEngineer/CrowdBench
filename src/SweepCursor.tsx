@@ -2,10 +2,11 @@ import type { PlotlyHTMLElement, PlotMouseEvent } from "plotly.js";
 import { useEffect, useMemo, useRef, useState } from "react";
 import type { LoadUnit } from "./calibration";
 import {
+  chartPattern,
+  deltaReadout,
   formatMeasurement,
   metricUnit,
   metrics,
-  percentDifference,
   type Metric,
 } from "./MeasurementsChart";
 import type { SurfaceGrid } from "./sweep";
@@ -390,6 +391,10 @@ export function SweepCursor({
   const freeLayer = locked && hover ? layers[hover.layer] : undefined;
   const freeValue =
     freeLayer && hover ? sweepValue(freeLayer.raw, hover) : undefined;
+  const freeDelta =
+    locked && freeLayer && freeValue !== undefined
+      ? deltaReadout(freeValue, sweepValue(freeLayer.raw, locked))
+      : undefined;
   const bounds = canvas.current?.getBoundingClientRect();
   return (
     <>
@@ -415,6 +420,23 @@ export function SweepCursor({
           <div className="tooltip-legend">
             {names.map((name, index) => (
               <div className="tooltip-legend-row" key={index}>
+                <svg
+                  className="tooltip-line-key"
+                  width="26"
+                  height="8"
+                  viewBox="0 0 26 8"
+                  aria-hidden="true"
+                >
+                  <line
+                    x1="0"
+                    y1="4"
+                    x2="26"
+                    y2="4"
+                    stroke="currentColor"
+                    strokeWidth="2"
+                    strokeDasharray={chartPattern(index).dash}
+                  />
+                </svg>
                 {names.length > 1 && (
                   <span className="tooltip-order">#{index + 1}</span>
                 )}
@@ -450,22 +472,13 @@ export function SweepCursor({
                     </span>
                   </th>
                   {values.map((value, index) => {
-                    const delta = percentDifference(value, values[0]);
-                    const rounded = Number(delta?.toFixed(1));
+                    const change = deltaReadout(value, values[0]);
                     return (
                       <td key={index}>
                         <strong>{formatMeasurement(value, metric)}</strong>
                         {index > 0 && (
-                          <small
-                            className={
-                              rounded > 0
-                                ? "delta-up"
-                                : rounded < 0
-                                  ? "delta-down"
-                                  : ""
-                            }
-                          >
-                            {signed(delta, "%")}
+                          <small className={change.className}>
+                            {change.label}
                           </small>
                         )}
                       </td>
@@ -509,11 +522,7 @@ export function SweepCursor({
               {hover.voltage.toFixed(2)} V start
             </span>
             <span className="chart-pointer-meta">
-              Δ{" "}
-              {signed(
-                percentDifference(freeValue, sweepValue(freeLayer.raw, locked)),
-                "%",
-              )}{" "}
+              Δ <span className={freeDelta?.className}>{freeDelta?.label}</span>{" "}
               · Δt {signed((hover.seconds - locked.seconds) * 1000, " ms")} · ΔV{" "}
               {signed(hover.voltage - locked.voltage, " V", 2)}
             </span>

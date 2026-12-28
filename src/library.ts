@@ -1,4 +1,5 @@
 import { setupKeys } from "./Setup";
+import { sameMotorSelection } from "./motors";
 import { sameTrace, type Entry } from "./types";
 
 // Repository IDs use a separate namespace so both copies can be selected.
@@ -24,7 +25,7 @@ export function libraryRows(entries: Entry[], demo = false) {
             ?.filter(
               (e) =>
                 setupKeys.every((k) => k === "notes" || e[k] === entry[k]) &&
-                String(e.motors) === String(entry.motors) &&
+                sameMotorSelection(e.motors, entry.motors) &&
                 sameTrace(e.samples, entry.samples) &&
                 e.layers?.length === entry.layers?.length &&
                 (!e.layers ||

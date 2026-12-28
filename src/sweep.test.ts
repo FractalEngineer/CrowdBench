@@ -3,7 +3,10 @@ import {
   clipSurface,
   displaySurface,
   extrapolateSurface,
+  prepareSweep,
   sharedVoltageAxis,
+  surface,
+  type Run,
 } from "./sweep";
 
 describe("voltage extrapolation", () => {
@@ -84,5 +87,36 @@ describe("sweep-only clipping", () => {
       y: grid.y,
       z: [[], []],
     });
+  });
+});
+
+describe("motor telemetry comparison", () => {
+  const run = (voltage: number, selected: number[], rpm: number[]): Run => ({
+    name: "Run",
+    info: "",
+    motors: selected,
+    selected,
+    profile: {
+      points: [
+        { timeMs: 0, throttle: 0 },
+        { timeMs: 100, throttle: 50 },
+      ],
+    },
+    samples: [
+      { t: 0, throttle: 0, voltage, rpm },
+      { t: 100, throttle: 50, voltage, rpm },
+    ],
+  });
+
+  it("accepts different physical single motors as matching chart layers", () => {
+    const rows = prepareSweep([
+      run(3.8, [2], [0, 10, 200, 30]),
+      run(4.2, [1], [0, 100, 20, 30]),
+    ]);
+    expect(rows.map(({ voltage }) => voltage)).toEqual([3.8, 4.2]);
+    expect(surface(rows, "rpm", "g", 0).z).toEqual([
+      [200, 200],
+      [100, 100],
+    ]);
   });
 });

@@ -9,6 +9,7 @@ import {
   measurementValue,
   type Metric,
 } from "./MeasurementsChart";
+import { motorChannelSource, sameMotorSelection } from "./motors";
 
 export function startVoltage(run: Run) {
   return run.samples.find((s) => Number.isFinite(s.voltage) && s.voltage! > 0)
@@ -22,14 +23,16 @@ export function lostBattery(s: Sample) {
 export function prepareSweep(runs: Run[]) {
   if (runs.length < 2)
     throw Error("A chart needs at least two voltage layers.");
-  const signature = (r: Run) =>
-    JSON.stringify([r.profile.points, [...r.selected].sort()]);
-  const expected = signature(runs[0]);
+  const profile = JSON.stringify(runs[0].profile.points);
+  const selection = runs[0].selected;
   const rows = runs
     .map((run) => {
-      if (signature(run) !== expected)
+      if (
+        JSON.stringify(run.profile.points) !== profile ||
+        !sameMotorSelection(run.selected, selection)
+      )
         throw Error(
-          "Use one profile and motor selection throughout the chart.",
+          "Use one profile and compatible motor channels throughout the chart.",
         );
       const voltage = startVoltage(run);
       if (voltage === undefined)
@@ -44,6 +47,8 @@ export function prepareSweep(runs: Run[]) {
 export type Sweep = ReturnType<typeof prepareSweep>;
 
 // Use the profile clock, so the same throttle step lines up across runs.
+// Motor telemetry channels follow each run's selected-channel order, so a
+// single-motor recording is comparable regardless of its physical motor index.
 // Interpolate between adjacent valid samples only. Preserve missing cells.
 export function surface(
   rows: Sweep,
@@ -57,6 +62,7 @@ export function surface(
   const electrical = ["current", "power", "efficiency"].includes(metric);
   const z = rows.map(({ run }) => {
     const samples = run.samples;
+    const sourceMotor = motorChannelSource(run.selected, motor);
     const efficiency =
       metric === "efficiency"
         ? efficiencySeries(
@@ -70,7 +76,7 @@ export function surface(
         ? undefined
         : efficiency
           ? efficiency[i]
-          : measurementValue(s, metric, motor, unit),
+          : measurementValue(s, metric, sourceMotor, unit),
     );
     let i = 0;
     return times.map((t) => {

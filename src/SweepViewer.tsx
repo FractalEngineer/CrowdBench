@@ -73,11 +73,13 @@ export function Viewer({
   sweepOnly?: boolean;
 }) {
   const rows = charts[0].rows;
-  const motors = [
-    ...new Set(charts.flatMap((c) => c.rows[0].run.selected)),
-  ].sort();
-  const [preferredMotor, setMotor] = useState(savedView.motor ?? motors[0]);
-  const motor = motors.includes(preferredMotor) ? preferredMotor : motors[0];
+  const motorCount = Math.max(
+    0,
+    ...charts.flatMap((c) => c.rows.map(({ run }) => run.selected.length)),
+  );
+  const motors = Array.from({ length: motorCount }, (_, index) => index);
+  const [preferredMotor, setMotor] = useState(savedView.motor ?? 0);
+  const motor = motors.includes(preferredMotor) ? preferredMotor : 0;
   const [voltageResolution, setVoltageResolution] = useState<
     number | undefined
   >(savedView.voltageResolution);
@@ -115,8 +117,6 @@ export function Viewer({
       selected.flatMap((metric) => {
         const grids = charts.map(({ rows }) => {
           const raw = surface(rows, metric, unit, motor);
-          if (isMotorMetric(metric) && !rows[0].run.selected.includes(motor))
-            raw.z.forEach((row) => row.fill(null));
           const clipped = sweepOnly
             ? clipSurface(raw, SWEEP_TIME_RANGE[0], SWEEP_TIME_RANGE[1])
             : raw;
@@ -392,7 +392,7 @@ export function Viewer({
         unit={unit}
         showMotorTelemetry={motors.length > 0}
       >
-        {selected.some(isMotorMetric) && (
+        {selected.some(isMotorMetric) && motors.length > 1 && (
           <select
             className="chart-motor-select"
             aria-label="Surface motor"

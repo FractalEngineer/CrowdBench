@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 import {
+  canonicalizeMotorSeries,
   chartEfficiency,
   clipSweepSamples,
   deltaReadout,
@@ -185,6 +186,26 @@ describe("sweep-only clipping", () => {
     expect(clipSweepSamples(samples).map((item) => item.t / 1000)).toEqual([
       15, 20, 25,
     ]);
+  });
+});
+
+describe("motor telemetry comparison", () => {
+  it("normalizes each single-motor run to the same motor channel", () => {
+    const routed = canonicalizeMotorSeries({
+      id: "motor-3",
+      name: "Run recorded on motor 3",
+      motors: [3],
+      samples: [
+        {
+          ...sample,
+          rpm: [100, 200, 300, 400],
+          escTemperature: [20, 22, 24, 26],
+        },
+      ],
+    });
+    expect(routed.motors).toEqual([0]);
+    expect(routed.samples[0].rpm).toEqual([400]);
+    expect(routed.samples[0].escTemperature).toEqual([26]);
   });
 });
 

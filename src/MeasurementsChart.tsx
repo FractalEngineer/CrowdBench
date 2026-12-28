@@ -25,6 +25,7 @@ import type { MouseHandlerDataParam } from "recharts";
 import { RotateCcw, ZoomIn } from "lucide-react";
 import { sourceTimeMs, type Sample } from "./types";
 import { loadUnits, type LoadUnit } from "./calibration";
+import { remapSampleMotorChannels } from "./motors";
 export const metrics = {
   throttle: { label: "Throttle", unit: "%", color: "#ffbb00" },
   voltage: { label: "Voltage", unit: "V", color: "#ff5757" },
@@ -154,6 +155,17 @@ export type ChartSeries = {
   motors?: number[];
   _efficiency?: (number | undefined)[];
 };
+export function canonicalizeMotorSeries(series: ChartSeries): ChartSeries {
+  if (!series.motors?.length) return series;
+  const selected = [...series.motors].sort((a, b) => a - b);
+  return {
+    ...series,
+    motors: selected.map((_, channel) => channel),
+    samples: series.samples.map((sample) =>
+      remapSampleMotorChannels(sample, selected),
+    ),
+  };
+}
 function inSweepWindow(sample: Sample, range = SWEEP_TIME_RANGE) {
   const seconds = sample.t / 1000;
   return seconds >= range[0] && seconds <= range[1];
@@ -1052,11 +1064,12 @@ export function MeasurementsChart({
   const preparedSeries = useMemo(
     () =>
       series.map((item) => {
+        const routed = canonicalizeMotorSeries(item);
         const samples = smooth
-          ? smoothChartSamples(item.samples)
-          : item.samples;
+          ? smoothChartSamples(routed.samples)
+          : routed.samples;
         return {
-          ...item,
+          ...routed,
           samples,
           _efficiency: efficiencySeries(samples),
         };

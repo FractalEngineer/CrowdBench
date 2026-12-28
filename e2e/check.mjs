@@ -656,6 +656,33 @@ try {
   await expect(
     chartTable.locator('tbody input[type="checkbox"]:not(:checked)').first(),
   ).toBeDisabled();
+  const surfaceThrust = p.getByLabel("Surface Thrust", { exact: true });
+  const surfaceRpm = p.getByLabel("Surface RPM", { exact: true });
+  const surfaceEscTemp = p.getByLabel("Surface ESC temp", { exact: true });
+  const allSurfacesHaveData = () =>
+    sweep.evaluate((el) => {
+      const surfaces = (el.data ?? []).filter(
+        (trace) => trace.type === "surface",
+      );
+      return (
+        surfaces.length === 2 &&
+        surfaces.every((trace) =>
+          (trace.z ?? []).some((row) =>
+            row.some((value) => typeof value === "number" && value !== null),
+          ),
+        )
+      );
+    });
+  await surfaceThrust.uncheck();
+  await surfaceRpm.check();
+  await expect(p.locator(".chart-motor-select")).toHaveCount(0);
+  await expect.poll(allSurfacesHaveData).toBe(true);
+  await surfaceRpm.uncheck();
+  await surfaceEscTemp.check();
+  await expect(p.locator(".chart-motor-select")).toHaveCount(0);
+  await expect.poll(allSurfacesHaveData).toBe(true);
+  await surfaceEscTemp.uncheck();
+  await surfaceThrust.check();
   await extrapolation.fill("16");
   await expect(extrapolation).toHaveValue("16");
   await expect(p.locator(".chart-extrapolation strong")).toHaveText("0.05 V");

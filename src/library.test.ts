@@ -56,4 +56,9 @@ test("only unambiguous restored copies with matching setup and measurements inhe
   const changed = structuredClone(restored);
   changed.samples[8].current = 100;
   expect(libraryRows([changed, published])[0].status).toBe("Unpublished");
+  const singleMotor = { ...restored, motors: [2] };
+  const otherMotor = { ...published, motors: [3] };
+  expect(libraryRows([singleMotor, otherMotor])[0].publishedCopy).toBe(
+    otherMotor,
+  );
 });

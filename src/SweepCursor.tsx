@@ -118,7 +118,10 @@ function transform(matrix: ArrayLike<number>, vector: number[]) {
 function drawSlices(
   canvas: HTMLCanvasElement,
   plot: PlotWithScene,
-  highlights: (ReturnType<typeof slices> & { color: string })[],
+  highlights: (ReturnType<typeof slices> & {
+    color: string;
+    chartIndex: number;
+  })[],
 ) {
   let last = "";
   let frame = 0;
@@ -184,11 +187,22 @@ function drawSlices(
             (1 - (x[1] * a + y[1] * b + z[1] * c + origin[1]) / w),
       ];
     }
-    context.lineWidth = 2;
-    for (const { time, voltage, color } of highlights) {
+    for (const { time, voltage, color, chartIndex } of highlights) {
+      const chartDash =
+        chartIndex % 3 === 1 ? [7, 4] : chartIndex % 3 === 2 ? [2, 3] : [];
+      context.lineWidth = Math.max(1.3, 2.4 - chartIndex * 0.35);
+      context.globalAlpha = Math.max(0.58, 1 - chartIndex * 0.22);
       context.strokeStyle = color;
       for (const line of [time, voltage]) {
-        context.setLineDash(line === time ? [] : [4, 3]);
+        context.setLineDash(
+          line === time
+            ? chartDash
+            : chartIndex === 0
+              ? [5, 4]
+              : chartIndex === 1
+                ? [3, 3]
+                : [1, 3],
+        );
         let started = false;
         context.beginPath();
         for (const point of line) {
@@ -205,16 +219,19 @@ function drawSlices(
       }
     }
     context.setLineDash([]);
-    for (const { marker, color } of highlights) {
+    for (const { marker, color, chartIndex } of highlights) {
       if (!marker) continue;
       const [px, py] = project(marker);
+      context.globalAlpha = Math.max(0.58, 1 - chartIndex * 0.22);
       context.fillStyle = color;
       context.strokeStyle = "#fff";
+      context.lineWidth = Math.max(0.9, 1.4 - chartIndex * 0.2);
       context.beginPath();
-      context.arc(px, py, 4, 0, 2 * Math.PI);
+      context.arc(px, py, Math.max(2.6, 4 - chartIndex * 0.45), 0, 2 * Math.PI);
       context.fill();
       context.stroke();
     }
+    context.globalAlpha = 1;
   }
   draw();
   return () => cancelAnimationFrame(frame);
@@ -359,8 +376,9 @@ export function SweepCursor({
     if (seconds === undefined || voltage === undefined) return [];
     return layers
       .filter((layer) => layer.visible)
-      .map(({ grid, color }) => ({
+      .map(({ grid, color, chartIndex }) => ({
         color,
+        chartIndex,
         ...slices(grid, { seconds, voltage }),
       }));
   }, [layers, seconds, voltage]);

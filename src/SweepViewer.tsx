@@ -11,10 +11,13 @@ import {
 } from "./MeasurementsChart";
 type SweepEntry = { id: string; name: string };
 import {
+  displaySurface,
+  extrapolateSurface,
   lostBattery,
   surface,
   hasSurface,
   relativeSurface,
+  sharedVoltageAxis,
   surfacePeak,
   wireGrid,
   type Sweep,
@@ -28,22 +31,20 @@ const views = {
 };
 
 type Chart = { id: string; rows: Sweep };
-const palette = [
-  "#35c581",
-  "#ffbb00",
-  "#3b82f6",
-  "#f97316",
-  "#a855f7",
-  "#14b8a6",
-  "#ff5757",
-  "#84cc16",
-];
 const patterns = ["solid", "dash", "dot"] as const;
-function chartColor(index: number) {
-  return palette[index % palette.length];
-}
 function pattern(index: number) {
   return patterns[index % patterns.length];
+}
+function borderPattern(index: number): "solid" | "dashed" | "dotted" {
+  const value = pattern(index);
+  return value === "dash" ? "dashed" : value === "dot" ? "dotted" : "solid";
+}
+function surfaceOpacity(index: number, comparing: boolean, nets: boolean) {
+  if (!nets) return 1;
+  return comparing ? Math.max(0.06, 0.34 / (index + 1) ** 1.7) : 0.24;
+}
+function wireOpacity(index: number, comparing: boolean) {
+  return comparing ? Math.max(0.5, 0.9 - index * 0.16) : 0.78;
 }
 
 export type SavedView = {
@@ -52,6 +53,7 @@ export type SavedView = {
   aspectratio?: Scene["aspectratio"];
   metrics?: Metric[];
   motor?: number;
+  voltageResolution?: number;
 };
 export function Viewer({
   savedView,
@@ -60,6 +62,7 @@ export function Viewer({
   unit,
   theme,
   compact = false,
+  onMetricsChange,
 }: {
   savedView: SavedView;
   entries: SweepEntry[];
@@ -67,6 +70,7 @@ export function Viewer({
   unit: LoadUnit;
   theme: string;
   compact?: boolean;
+  onMetricsChange?: (metrics: Metric[]) => void;
 }) {
   const rows = charts[0].rows;
   const motors = [
@@ -74,6 +78,13 @@ export function Viewer({
   ].sort();
   const [preferredMotor, setMotor] = useState(savedView.motor ?? motors[0]);
   const motor = motors.includes(preferredMotor) ? preferredMotor : motors[0];
+  const [voltageResolution, setVoltageResolution] = useState<
+    number | undefined
+  >(savedView.voltageResolution);
+  const resolutionStep =
+    voltageResolution === undefined
+      ? 0
+      : Math.max(1, Math.min(20, Math.round((0.21 - voltageResolution) * 100)));
   const [selected, setSelected] = useState<Metric[]>(
     () =>
       savedView.metrics ?? [
@@ -92,6 +103,16 @@ export function Viewer({
   const multi = selected.length > 1;
   const comparing = charts.length > 1;
   const nets = multi || comparing;
+  const sharedVoltages = useMemo(
+    () =>
+      voltageResolution === undefined
+        ? undefined
+        : sharedVoltageAxis(
+            charts.flatMap(({ rows }) => rows.map(({ voltage }) => voltage)),
+            voltageResolution,
+          ),
+    [charts, voltageResolution],
+  );
   const layers = useMemo(
     () =>
       selected.flatMap((metric) => {
@@ -99,7 +120,9 @@ export function Viewer({
           const raw = surface(rows, metric, unit, motor);
           if (isMotorMetric(metric) && !rows[0].run.selected.includes(motor))
             raw.z.forEach((row) => row.fill(null));
-          return raw;
+          return sharedVoltages
+            ? extrapolateSurface(raw, sharedVoltages)
+            : raw;
         });
         const peak = multi ? Math.max(...grids.map(surfacePeak)) : 0;
         return grids.map((raw, index) => {
@@ -114,19 +137,23 @@ export function Viewer({
           const grid = multi ? relativeSurface(raw, peak) : raw;
           const traces: Data[] = [];
           const visible = hasSurface(raw);
-          const color = comparing && !multi ? chartColor(index) : info.color;
+          // Measurement color is the stable identity. Compared charts share
+          // that hue and separate through fill opacity, wire density and the
+          // same solid/dashed/dotted pattern used in the Run Library.
+          const color = info.color;
           if (visible) {
+            const display = displaySurface(grid);
             const colorscale: [number, string][] = [
               [0, color],
               [1, color],
             ];
             traces.push({
               type: "surface",
-              ...grid,
+              ...display,
               connectgaps: false,
               colorscale: nets ? colorscale : "Viridis",
               showscale: !nets,
-              opacity: nets ? Math.max(0.09, 0.24 / charts.length) : 1,
+              opacity: surfaceOpacity(index, comparing, nets),
               showlegend: false,
               colorbar: { thickness: 14, len: 0.8 },
               hoverinfo: "none",
@@ -135,10 +162,17 @@ export function Viewer({
               traces.push({
                 type: "scatter3d",
                 mode: "lines",
-                ...wireGrid(grid),
+                ...wireGrid(
+                  display,
+                  comparing ? Math.max(10, 26 - index * 8) : 24,
+                ),
                 connectgaps: false,
-                line: { color, width: 2, dash: pattern(index) },
-                opacity: 0.78,
+                line: {
+                  color,
+                  width: comparing ? Math.max(1.4, 2.4 - index * 0.4) : 2,
+                  dash: pattern(index),
+                },
+                opacity: wireOpacity(index, comparing),
                 showlegend: false,
                 hoverinfo: "skip",
               });
@@ -156,7 +190,7 @@ export function Viewer({
           };
         });
       }),
-    [selected, charts, unit, motor, multi, comparing, nets],
+    [selected, charts, unit, motor, multi, comparing, nets, sharedVoltages],
   );
   const axes = useMemo(() => {
     const grids = layers.map((l) => l.grid);
@@ -199,8 +233,12 @@ export function Viewer({
   useEffect(() => {
     savedView.metrics = selected;
     savedView.motor = preferredMotor;
+    savedView.voltageResolution = voltageResolution;
     savedView.name = view.name;
-  }, [selected, preferredMotor, view, savedView]);
+  }, [selected, preferredMotor, voltageResolution, view, savedView]);
+  useEffect(() => {
+    onMetricsChange?.(selected);
+  }, [onMetricsChange, selected]);
   useEffect(() => {
     const el = graph.current;
     if (!el || !hasFaces) return;
@@ -250,7 +288,8 @@ export function Viewer({
                 title: { text: "Start VBat (V)" },
                 visible: view.name !== "Front",
                 range: [axes.voltages[0], axes.voltages.at(-1)!],
-                tickvals: comparing ? undefined : axes.voltages,
+                tickvals:
+                  comparing || sharedVoltages ? undefined : axes.voltages,
               },
               zaxis: {
                 ...axis,
@@ -282,7 +321,16 @@ export function Viewer({
     return () => {
       active = false;
     };
-  }, [layers, axes, view, label, theme, hasFaces, savedView]);
+  }, [
+    layers,
+    axes,
+    view,
+    label,
+    theme,
+    hasFaces,
+    savedView,
+    sharedVoltages,
+  ]);
   useEffect(() => {
     const el = graph.current;
     if (!el || !hasFaces) return;
@@ -308,8 +356,11 @@ export function Viewer({
             <strong
               key={id}
               style={{
-                borderColor:
-                  comparing && !multi ? chartColor(index) : "var(--border)",
+                borderLeftColor:
+                  selected.length === 1
+                    ? metrics[selected[0]].color
+                    : "var(--border)",
+                borderLeftStyle: borderPattern(index),
               }}
             >
               #{index + 1} {entries.find((e) => e.id === id)?.name}{" "}
@@ -340,6 +391,38 @@ export function Viewer({
               ))}
             </select>
           )}
+          <label
+            className="voltage-resolution"
+            title="Resample surfaces to a shared starting-voltage grid. Off keeps measured layers; 0.20 V through 0.01 V interpolate between layers and extrapolate slightly at shared edges for smoother cursor readings."
+          >
+            <span>
+              VBat resolution{" "}
+              <strong>
+                {voltageResolution === undefined
+                  ? "Off"
+                  : voltageResolution.toFixed(2) + " V"}
+              </strong>
+            </span>
+            <input
+              type="range"
+              aria-label="VBat resolution"
+              aria-valuetext={
+                voltageResolution === undefined
+                  ? "Off"
+                  : voltageResolution.toFixed(2) + " volts"
+              }
+              min="0"
+              max="20"
+              step="1"
+              value={resolutionStep}
+              onChange={(event) => {
+                const step = Number(event.target.value);
+                setVoltageResolution(
+                  step ? Number((0.21 - step * 0.01).toFixed(2)) : undefined,
+                );
+              }}
+            />
+          </label>
         </div>
         <div className="actions">
           {(Object.keys(views) as (keyof typeof views)[]).map((name) => (

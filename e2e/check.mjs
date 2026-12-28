@@ -449,6 +449,15 @@ try {
   await expect(clearSelection).toBeDisabled();
   await click("3D charts");
   await p.locator(".sweep-graph").waitFor();
+  const voltageResolution = p.getByRole("slider", { name: "VBat resolution" });
+  await expect(voltageResolution).toHaveValue("0");
+  await expect(p.locator(".voltage-resolution strong")).toHaveText("Off");
+  await voltageResolution.focus();
+  await voltageResolution.press("ArrowRight");
+  await expect(voltageResolution).toHaveValue("1");
+  await expect(p.locator(".voltage-resolution strong")).toHaveText("0.20 V");
+  await voltageResolution.press("Home");
+  await expect(voltageResolution).toHaveValue("0");
   const chartLegend = p.locator(".comparison-panel > .legend button");
   await expect(chartLegend).toHaveCount(1);
   await expect(chartLegend.first()).toContainText("#1 Community ·");
@@ -461,9 +470,17 @@ try {
     .first()
     .check();
   await expect(chartLegend).toHaveCount(2);
+  await expect(chartLegend.first().locator("svg path")).toHaveAttribute(
+    "stroke",
+    "#35c581",
+  );
   await expect(chartLegend.nth(1).locator("svg path")).toHaveAttribute(
     "stroke-dasharray",
     "7 4",
+  );
+  await expect(chartLegend.nth(1).locator("svg path")).toHaveAttribute(
+    "stroke",
+    "#35c581",
   );
   await chartLegend.nth(1).click();
   await expect(chartLegend).toHaveCount(1);

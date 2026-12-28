@@ -90,6 +90,101 @@ export function surface(
 
 export type SurfaceGrid = ReturnType<typeof surface>;
 
+// Build one shared voltage axis for every visible surface. Grid points land on
+// exact multiples of the requested resolution so slight differences in
+// measured starting voltages converge onto the same rows. The union endpoints
+// remain in place so extrapolation only bridges the small edge differences.
+export function sharedVoltageAxis(voltages: number[], resolution: number) {
+  if (!Number.isFinite(resolution) || resolution <= 0)
+    throw Error("Voltage resolution must be positive.");
+  const measured = voltages.filter(Number.isFinite);
+  if (!measured.length) return [];
+  const low = Math.min(...measured);
+  const high = Math.max(...measured);
+  if (high - low < 1e-9) return [Number(low.toFixed(6))];
+
+  const axis = [Number(low.toFixed(6))];
+  const first = Math.ceil((low - 1e-9) / resolution);
+  const last = Math.floor((high + 1e-9) / resolution);
+  for (let i = first; i <= last; i++) {
+    const value = Number((i * resolution).toFixed(6));
+    if (value > axis.at(-1)! + 1e-9 && value < high - 1e-9) axis.push(value);
+  }
+  axis.push(Number(high.toFixed(6)));
+  return axis;
+}
+
+function voltageRow(grid: SurfaceGrid, voltage: number) {
+  const y = grid.y;
+  let lo = 0;
+  let hi = y.length;
+  while (lo < hi) {
+    const mid = Math.floor((lo + hi) / 2);
+    if (y[mid] < voltage) lo = mid + 1;
+    else hi = mid;
+  }
+  if (lo < y.length && Math.abs(y[lo] - voltage) < 1e-9)
+    return { from: lo, to: lo, fraction: 0 };
+  if (lo === 0)
+    return {
+      from: 0,
+      to: 1,
+      fraction: (voltage - y[0]) / (y[1] - y[0]),
+    };
+  if (lo === y.length)
+    return {
+      from: y.length - 2,
+      to: y.length - 1,
+      fraction: (voltage - y[y.length - 2]) / (y.at(-1)! - y[y.length - 2]),
+    };
+  return {
+    from: lo - 1,
+    to: lo,
+    fraction: (voltage - y[lo - 1]) / (y[lo] - y[lo - 1]),
+  };
+}
+
+// Resample each time column to the shared voltage grid. Values between two
+// measured layers are interpolated, while small differences outside a chart's
+// own voltage range follow the nearest two rows linearly. Missing pairs stay
+// missing so unavailable current data is never invented by extrapolation.
+export function extrapolateSurface(
+  grid: SurfaceGrid,
+  voltages: number[],
+): SurfaceGrid {
+  if (grid.y.length < 2)
+    throw Error("At least two voltage layers are needed to extrapolate.");
+  const z = voltages.map((voltage) => {
+    const { from, to, fraction } = voltageRow(grid, voltage);
+    if (from === to) return grid.z[from].slice();
+    return grid.z[from].map((a, column) => {
+      const b = grid.z[to][column];
+      return a === null || b === null ? null : a + (b - a) * fraction;
+    });
+  });
+  return { x: grid.x, y: voltages, z };
+}
+
+// A resampled voltage grid can contain hundreds of rows. Plotly already
+// interpolates linearly across voltage rows, so a smaller time sampling keeps
+// the surface shape while limiting WebGL work during cursor interaction.
+export function displaySurface(grid: SurfaceGrid, maxPoints = 60_000) {
+  const stride = Math.max(
+    1,
+    Math.ceil((grid.x.length * grid.y.length) / maxPoints),
+  );
+  if (stride === 1) return grid;
+  const columns: number[] = [];
+  for (let j = 0; j < grid.x.length; j += stride) columns.push(j);
+  if (columns.at(-1) !== grid.x.length - 1)
+    columns.push(grid.x.length - 1);
+  return {
+    x: columns.map((j) => grid.x[j]),
+    y: grid.y,
+    z: grid.z.map((row) => columns.map((j) => row[j])),
+  };
+}
+
 export function hasSurface(grid: SurfaceGrid) {
   return grid.z.some(
     (row, i) =>
@@ -120,9 +215,9 @@ export function relativeSurface(grid: SurfaceGrid, peak = surfacePeak(grid)) {
   };
 }
 
-// Keep every measured row, but space cross wires so the net stays legible.
+// Space cross wires and cap voltage wires so dense extrapolation stays legible.
 // Null separators prevent Plotly from joining unrelated lines or sensor gaps.
-export function wireGrid(grid: SurfaceGrid) {
+export function wireGrid(grid: SurfaceGrid, maxRows = grid.y.length) {
   const x: (number | null)[] = [],
     y: (number | null)[] = [],
     z: (number | null)[] = [];
@@ -136,14 +231,18 @@ export function wireGrid(grid: SurfaceGrid) {
     y.push(null);
     z.push(null);
   }
-  grid.y.forEach((_, i) => {
+  const rowStride = Math.max(1, Math.ceil(grid.y.length / maxRows));
+  const rowIndexes = grid.y
+    .map((_, i) => i)
+    .filter((i) => i % rowStride === 0 || i === grid.y.length - 1);
+  rowIndexes.forEach((i) => {
     grid.x.forEach((_, j) => point(i, j));
     end();
   });
   const stride = Math.max(1, Math.ceil(grid.x.length / 48));
   grid.x.forEach((_, j) => {
     if (j % stride !== 0 && j !== grid.x.length - 1) return;
-    grid.y.forEach((_, i) => point(i, j));
+    rowIndexes.forEach((i) => point(i, j));
     end();
   });
   return { x, y, z };

@@ -35,7 +35,7 @@ import {
   type Filters,
 } from "./Setup";
 import { measurementCount } from "./charts";
-import { chartPattern } from "./MeasurementsChart";
+import { chartPattern, metrics, type Metric } from "./MeasurementsChart";
 
 type ChartLog = Log & { id?: string };
 export function ChartPlot({
@@ -43,11 +43,13 @@ export function ChartPlot({
   theme,
   view,
   compact = false,
+  onMetricsChange,
 }: {
   entries: ChartLog[];
   theme: string;
   view?: SavedView;
   compact?: boolean;
+  onMetricsChange?: (metrics: Metric[]) => void;
 }) {
   const local = useRef<SavedView>({ name: "Orbit" });
   const charts = useMemo(
@@ -68,6 +70,7 @@ export function ChartPlot({
         unit="g"
         savedView={view ?? local.current}
         compact={compact}
+        onMetricsChange={onMetricsChange}
       />
     </div>
   );
@@ -197,6 +200,7 @@ export function ChartLibrary({
   const [comparisonHeight, setComparisonHeight] = useState(
     initialComparisonHeight,
   );
+  const [activeMetrics, setActiveMetrics] = useState<Metric[]>([]);
   const [workspaceHeight, setWorkspaceHeight] = useState(0);
   const fieldMenuRef = useRef<HTMLDivElement>(null);
   const workspaceRef = useRef<HTMLDivElement>(null);
@@ -381,6 +385,7 @@ export function ChartLibrary({
               theme={theme}
               view={view}
               compact
+              onMetricsChange={setActiveMetrics}
             />
             <div className="actions legend">
               {selected.map((row, index) => (
@@ -392,7 +397,11 @@ export function ChartLibrary({
                   <svg width="25" height="8" aria-hidden="true">
                     <path
                       d="M0 4H25"
-                      stroke="currentColor"
+                      stroke={
+                        activeMetrics.length === 1
+                          ? metrics[activeMetrics[0]].color
+                          : "currentColor"
+                      }
                       strokeWidth="2"
                       strokeDasharray={chartPattern(index).dash}
                     />

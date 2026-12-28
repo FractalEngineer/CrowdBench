@@ -110,6 +110,9 @@ try {
     .first()
     .getAttribute("d");
   expect(clippedRunPath?.length).toBeLessThan(fullRunPath?.length ?? 0);
+  const comparisonBox = await comparison.boundingBox();
+  expect(comparisonBox).not.toBeNull();
+  const comparisonHeight = comparisonBox.height;
   await expect
     .poll(async () =>
       Math.abs((await comparison.boundingBox()).height - comparisonHeight),
@@ -118,16 +121,39 @@ try {
   await comparison.getByRole("button", { name: "Reset view" }).click();
   await expect(runSweep).toHaveAttribute("aria-pressed", "false");
   await expect.poll(runTicks).toEqual(fullRunTicks);
-  const comparisonBox = await comparison.boundingBox();
-  expect(comparisonBox).not.toBeNull();
-  const comparisonHeight = comparisonBox.height;
+  const runChartBox = await runChart.boundingBox();
+  expect(runChartBox).not.toBeNull();
+  await p.mouse.move(
+    runChartBox.x + runChartBox.width / 2,
+    runChartBox.y + runChartBox.height / 2,
+  );
+  await p.mouse.wheel(0, -800);
+  await expect
+    .poll(async () => JSON.stringify(await runTicks()))
+    .not.toBe(JSON.stringify(fullRunTicks));
+  const zoomedRunTicks = await runTicks();
   await p.getByLabel("Show Power", { exact: true }).uncheck();
   await expect
     .poll(async () =>
       Math.abs((await comparison.boundingBox()).height - comparisonHeight),
     )
     .toBeLessThan(0.5);
+  await expect.poll(runTicks).toEqual(zoomedRunTicks);
   await p.getByLabel("Show Power", { exact: true }).check();
+  await expect.poll(runTicks).toEqual(zoomedRunTicks);
+  const runLegend = comparison.locator(".legend button");
+  await runLegend.nth(1).click();
+  await expect(runLegend).toHaveCount(1);
+  await expect.poll(runTicks).toEqual(zoomedRunTicks);
+  await p
+    .locator(
+      'input[aria-label="Compare Community Lucid-AIO_0802_25k_STOUT_GF-1610"]',
+    )
+    .check();
+  await expect(runLegend).toHaveCount(2);
+  await expect.poll(runTicks).toEqual(zoomedRunTicks);
+  await comparison.getByRole("button", { name: "Reset view" }).click();
+  await expect.poll(runTicks).toEqual(fullRunTicks);
   const separator = p.getByRole("separator", {
     name: "Resize run comparison and test runs",
   });
@@ -499,14 +525,26 @@ try {
   await clearSelection.click();
   await expect(p.locator(".runs tr.picked")).toHaveCount(0);
   await expect(clearSelection).toBeDisabled();
-  await click("3D charts");
+  await p.getByTitle("3D charts").click();
   await p.locator(".sweep-graph").waitFor();
   await expectCompactTableTools();
   const comparisonHeading = p.locator(".comparison-panel > .section-heading");
   await expect(comparisonHeading.locator("h2")).toHaveText(
     "Chart review and comparison",
   );
-  await expect(comparisonHeading).toContainText("1 of 2 selected");
+  await expect(comparisonHeading).toContainText("2 of 2 selected");
+  const chartLegend = p.locator(".comparison-panel > .legend button");
+  await expect(chartLegend).toHaveCount(2);
+  await expect(chartLegend.first()).toContainText(
+    "#1 Community · TEBS Lucid 1-2S AIO - HM EX1202.5 11k - HQ 3522",
+  );
+  await expect(chartLegend.nth(1)).toContainText(
+    "#2 Community · FREN G-Wing AIO - HM EX1202.5 11k - HQ 3522",
+  );
+  await expect(p.getByLabel("Surface Thrust", { exact: true })).toBeChecked();
+  await expect(
+    p.getByLabel("Surface Efficiency", { exact: true }),
+  ).toBeChecked();
   await expect(p.locator(".chart-controls-help")).toHaveAttribute(
     "title",
     "Drag to rotate · Scroll to zoom · Shift-drag to pan · Click a point to lock the cursor",
@@ -518,6 +556,11 @@ try {
       p.getByRole("button", { name: preset, exact: true }),
     ).toHaveCount(0);
   const sweep = p.locator(".sweep-graph");
+  const chartTable = p.locator(".runs");
+  await expect(chartTable.locator("tbody tr")).toHaveCount(3);
+  await expect(chartTable.locator("tbody tr.picked")).toHaveCount(2);
+  await expect(chartTable.locator("thead")).toContainText("Chart");
+  await expect(chartTable.locator("thead")).toContainText("Voltage layers");
   const chartSweep = p.locator(".comparison-panel").getByRole("button", {
     name: "Sweep only",
     exact: true,
@@ -566,8 +609,9 @@ try {
     .toBe(JSON.stringify(fullSweepRange));
   const readChartView = () =>
     sweep.evaluate((el) => ({
-      camera: el.layout.scene.camera,
-      aspectratio: el.layout.scene.aspectratio,
+      camera: el._fullLayout?.scene?.camera ?? el.layout.scene.camera,
+      aspectratio:
+        el._fullLayout?.scene?.aspectratio ?? el.layout.scene.aspectratio,
       dragmode: el._fullLayout?.scene?.dragmode,
     }));
   await expect
@@ -618,47 +662,65 @@ try {
   expect(
     Math.abs((await extrapolation.boundingBox()).x - extrapolationBox.x),
   ).toBeLessThan(0.5);
-  await extrapolation.fill("20");
+  await extrapolation.press("ArrowRight");
+  await expect(extrapolation).toHaveValue("2");
+  await expect(p.locator(".chart-extrapolation strong")).toHaveText("0.10 V");
+  expect(
+    Math.abs((await extrapolation.boundingBox()).x - extrapolationBox.x),
+  ).toBeLessThan(0.5);
+  await extrapolation.press("ArrowRight");
+  await expect(extrapolation).toHaveValue("3");
   await expect(p.locator(".chart-extrapolation strong")).toHaveText("0.01 V");
   expect(
     Math.abs((await extrapolation.boundingBox()).x - extrapolationBox.x),
   ).toBeLessThan(0.5);
+  await extrapolation.press("ArrowRight");
+  await expect(extrapolation).toHaveValue("3");
   await extrapolation.press("Home");
   await expect(extrapolation).toHaveValue("0");
-  const chartLegend = p.locator(".comparison-panel > .legend button");
+  await chartLegend.nth(1).click();
   await expect(chartLegend).toHaveCount(1);
-  await expect(chartLegend.first()).toContainText("#1 Community ·");
-  const chartTable = p.locator(".runs");
-  await expect(chartTable.locator("tbody tr")).toHaveCount(3);
-  await expect(chartTable.locator("thead")).toContainText("Chart");
-  await expect(chartTable.locator("thead")).toContainText("Voltage layers");
+  await expect(comparisonHeading).toContainText("1 of 2 selected");
+  await expect
+    .poll(async () => JSON.stringify(await readChartView()))
+    .toBe(reviewedView);
+  await expect(
+    chartTable.locator('tbody input[type="checkbox"]:not(:checked)').first(),
+  ).toBeEnabled();
   await chartTable
     .locator('tbody input[type="checkbox"]:not(:checked)')
     .first()
     .check();
+  await expect(chartLegend).toHaveCount(2);
+  await expect(comparisonHeading).toContainText("2 of 2 selected");
   await expect
     .poll(async () => JSON.stringify(await readChartView()))
     .toBe(reviewedView);
-  await expect(comparisonHeading).toContainText("2 of 2 selected");
-  await expect(chartLegend).toHaveCount(2);
   await expect(chartLegend.first().locator("svg path").first()).toHaveAttribute(
-    "stroke",
-    "#35c581",
+    "stroke-opacity",
+    "0.9",
+  );
+  await expect(chartLegend.nth(1).locator("svg path").first()).toHaveAttribute(
+    "stroke-opacity",
+    "1",
   );
   await expect(chartLegend.nth(1).locator("svg path").first()).toHaveAttribute(
     "stroke-dasharray",
     "7 4",
   );
-  await expect(chartLegend.nth(1).locator("svg path").first()).toHaveAttribute(
-    "stroke",
-    "#35c581",
-  );
   await expect(
     chartTable.locator('tbody input[type="checkbox"]:not(:checked)').first(),
   ).toBeDisabled();
   const surfaceThrust = p.getByLabel("Surface Thrust", { exact: true });
+  const surfaceEfficiency = p.getByLabel("Surface Efficiency", {
+    exact: true,
+  });
   const surfaceRpm = p.getByLabel("Surface RPM", { exact: true });
   const surfaceEscTemp = p.getByLabel("Surface ESC temp", { exact: true });
+  await surfaceEfficiency.uncheck();
+  await expect
+    .poll(async () => JSON.stringify(await readChartView()))
+    .toBe(reviewedView);
   const allSurfacesHaveData = () =>
     sweep.evaluate((el) => {
       const surfaces = (el.data ?? []).filter(
@@ -683,9 +745,9 @@ try {
   await expect.poll(allSurfacesHaveData).toBe(true);
   await surfaceEscTemp.uncheck();
   await surfaceThrust.check();
-  await extrapolation.fill("16");
-  await expect(extrapolation).toHaveValue("16");
-  await expect(p.locator(".chart-extrapolation strong")).toHaveText("0.05 V");
+  await extrapolation.fill("3");
+  await expect(extrapolation).toHaveValue("3");
+  await expect(p.locator(".chart-extrapolation strong")).toHaveText("0.01 V");
   await expect
     .poll(async () =>
       p.locator(".sweep-graph").evaluate((el) => {
@@ -696,7 +758,12 @@ try {
         const rows = wires.map(
           (trace) => new Set((trace.y ?? []).filter((v) => v !== null)).size,
         );
-        return rows[0] === rows[1] && rows[0] > 15;
+        return (
+          rows[0] === rows[1] &&
+          rows[0] > 15 &&
+          JSON.stringify(wires[0].x) === JSON.stringify(wires[1].x) &&
+          JSON.stringify(wires[0].y) === JSON.stringify(wires[1].y)
+        );
       }),
     )
     .toBe(true);
@@ -721,9 +788,9 @@ try {
   });
   expect(plot).toEqual({
     colors: ["#35c581", "#35c581", "#35c581", "#35c581"],
-    surfaceOpacity: [0.34, 0.1],
-    wireOpacity: [0.9, 0.74],
-    wireDash: ["solid", "dash"],
+    surfaceOpacity: [0.34, 0.01],
+    wireOpacity: [0.9, 1],
+    wireDash: ["solid", "solid"],
   });
   await chartLegend.nth(1).click();
   await expect(chartLegend).toHaveCount(1);

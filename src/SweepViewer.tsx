@@ -28,8 +28,17 @@ import {
 
 const defaultEye = { x: 1.35, y: -1.7, z: 1.1 };
 const defaultAspectRatio = { x: 1.33, y: 0.89, z: 0.72 };
+const voltageResolutions = [0.2, 0.1, 0.01] as const;
+type VoltageResolution = (typeof voltageResolutions)[number];
 
 type Chart = { id: string; rows: Sweep };
+type PlotWithFullLayout = PlotlyHTMLElement & {
+  _fullLayout?: { scene?: Pick<Scene, "camera" | "aspectratio"> };
+};
+function plotScene(current: PlotlyHTMLElement) {
+  const live = (current as PlotWithFullLayout)._fullLayout?.scene;
+  return live?.camera || live?.aspectratio ? live : current.layout.scene;
+}
 const patterns = ["solid", "dash", "dot"] as const;
 function pattern(index: number) {
   return patterns[index % patterns.length];
@@ -40,10 +49,41 @@ function borderPattern(index: number): "solid" | "dashed" | "dotted" {
 }
 function surfaceOpacity(index: number, comparing: boolean, nets: boolean) {
   if (!nets) return 1;
-  return comparing ? Math.max(0.06, 0.34 / (index + 1) ** 1.7) : 0.24;
+  return comparing ? (index === 0 ? 0.34 : 0.01) : 0.24;
 }
 function wireOpacity(index: number, comparing: boolean) {
-  return comparing ? Math.max(0.5, 0.9 - index * 0.16) : 0.78;
+  return comparing ? (index === 0 ? 0.9 : 1) : 0.78;
+}
+function wireLift(grid: { z: Array<Array<number | null>> }) {
+  let minimum = Infinity;
+  let maximum = -Infinity;
+  for (const row of grid.z)
+    for (const value of row) {
+      if (value === null) continue;
+      minimum = Math.min(minimum, value);
+      maximum = Math.max(maximum, value);
+    }
+  if (!Number.isFinite(minimum)) return 0;
+  const span = maximum - minimum;
+  return span > 0 ? span * 0.005 : 0.005;
+}
+function normalizeVoltageResolution(value: number | undefined) {
+  return voltageResolutions.find((resolution) => resolution === value);
+}
+function defaultMetrics(charts: Chart[]): Metric[] {
+  const samples = charts.flatMap((chart) =>
+    chart.rows.flatMap(({ run }) => run.samples),
+  );
+  const selected: Metric[] = [];
+  if (samples.some((sample) => sample.thrustG !== undefined))
+    selected.push("thrustG");
+  if (
+    samples.some(
+      (sample) => sample.thrustG !== undefined && sample.power !== undefined,
+    )
+  )
+    selected.push("efficiency");
+  return selected.length ? selected : ["voltage"];
 }
 
 export type SavedView = {
@@ -72,7 +112,6 @@ export function Viewer({
   onMetricsChange?: (metrics: Metric[]) => void;
   sweepOnly?: boolean;
 }) {
-  const rows = charts[0].rows;
   const motorCount = Math.max(
     0,
     ...charts.flatMap((c) => c.rows.map(({ run }) => run.selected.length)),
@@ -81,19 +120,13 @@ export function Viewer({
   const [preferredMotor, setMotor] = useState(savedView.motor ?? 0);
   const motor = motors.includes(preferredMotor) ? preferredMotor : 0;
   const [voltageResolution, setVoltageResolution] = useState<
-    number | undefined
-  >(savedView.voltageResolution);
-  const resolutionStep =
-    voltageResolution === undefined
-      ? 0
-      : Math.max(1, Math.min(20, Math.round((0.21 - voltageResolution) * 100)));
+    VoltageResolution | undefined
+  >(() => normalizeVoltageResolution(savedView.voltageResolution));
+  const resolutionStep = voltageResolution
+    ? voltageResolutions.indexOf(voltageResolution) + 1
+    : 0;
   const [selected, setSelected] = useState<Metric[]>(
-    () =>
-      savedView.metrics ?? [
-        rows.some((r) => r.run.samples.some((s) => s.thrustG !== undefined))
-          ? "thrustG"
-          : "voltage",
-      ],
+    () => savedView.metrics ?? defaultMetrics(charts),
   );
   const [revision, setRevision] = useState(1);
   const [error, setError] = useState("");
@@ -138,7 +171,7 @@ export function Viewer({
           const traces: Data[] = [];
           const visible = hasSurface(raw);
           // Measurement color is the stable identity. Compared charts keep
-          // that hue and separate through opacity and line style.
+          // that hue and separate through fill and wire opacity.
           const color = info.color;
           if (visible) {
             const display = displaySurface(grid);
@@ -161,12 +194,12 @@ export function Viewer({
               traces.push({
                 type: "scatter3d",
                 mode: "lines",
-                ...wireGrid(display, comparing ? 26 : 24),
+                ...wireGrid(display, comparing ? 26 : 24, wireLift(display)),
                 connectgaps: false,
                 line: {
                   color,
                   width: comparing ? Math.max(1.4, 2.4 - index * 0.4) : 2,
-                  dash: pattern(index),
+                  dash: "solid",
                 },
                 opacity: wireOpacity(index, comparing),
                 showlegend: false,
@@ -232,9 +265,10 @@ export function Viewer({
     | undefined
   >(undefined);
   const rememberScene = (current: PlotlyHTMLElement) => {
-    const scene = current.layout.scene;
-    if (scene?.camera) savedView.camera = scene.camera;
-    if (scene?.aspectratio) savedView.aspectratio = scene.aspectratio;
+    const scene = plotScene(current);
+    if (scene?.camera) savedView.camera = structuredClone(scene.camera);
+    if (scene?.aspectratio)
+      savedView.aspectratio = structuredClone(scene.aspectratio);
   };
   // Plotly stores orthographic zoom in aspectratio and pan/rotation in camera.
   // Keep both even when the last trace is hidden and its canvas is removed.
@@ -268,15 +302,26 @@ export function Viewer({
         const styles = getComputedStyle(el);
         const gridcolor = styles.getPropertyValue("--border");
         const axis = { gridcolor, zerolinecolor: gridcolor, showspikes: false };
+        const current =
+          rendered.current?.revision === revision
+            ? rendered.current.plot
+            : undefined;
+        if (current) rememberScene(current);
+        const liveScene = current ? plotScene(current) : undefined;
         const preserved = savedView;
-        const camera = preserved?.camera ?? {
-          eye: { ...defaultEye },
-          up: { x: 0, y: 0, z: 1 },
-          projection: { type: "orthographic" },
-        };
+        const camera = liveScene?.camera ??
+          preserved?.camera ?? {
+            eye: { ...defaultEye },
+            up: { x: 0, y: 0, z: 1 },
+            projection: { type: "orthographic" },
+          };
         const plot = await P.react(
           el,
-          layers.flatMap((l) => l.traces),
+          [...layers.flatMap((l) => l.traces)].sort(
+            (left, right) =>
+              Number(left.type !== "surface") -
+              Number(right.type !== "surface"),
+          ),
           {
             uirevision: revision,
             margin: { l: 4, r: 4, t: 8, b: 4 },
@@ -285,7 +330,8 @@ export function Viewer({
             scene: {
               dragmode: "turntable",
               aspectmode: "manual",
-              aspectratio: preserved?.aspectratio ?? { ...defaultAspectRatio },
+              aspectratio: liveScene?.aspectratio ??
+                preserved?.aspectratio ?? { ...defaultAspectRatio },
               xaxis: {
                 ...axis,
                 range: [axes.start, axes.end],
@@ -408,7 +454,7 @@ export function Viewer({
         )}
         <label
           className="chart-extrapolation"
-          title="Resample surfaces to a shared starting-voltage grid. Off keeps measured layers; 0.20 V through 0.01 V interpolate between layers and extrapolate slightly at shared edges for smoother cursor readings."
+          title="Resample surfaces to a shared starting-voltage grid. Off keeps measured layers; 0.20 V, 0.10 V and 0.01 V interpolate between layers and extrapolate slightly at shared edges for smoother cursor readings."
         >
           <span>
             Extrapolation{" "}
@@ -427,13 +473,13 @@ export function Viewer({
                 : voltageResolution.toFixed(2) + " volts"
             }
             min="0"
-            max="20"
+            max={voltageResolutions.length}
             step="1"
             value={resolutionStep}
             onChange={(event) => {
               const step = Number(event.target.value);
               setVoltageResolution(
-                step ? Number((0.21 - step * 0.01).toFixed(2)) : undefined,
+                step ? voltageResolutions[step - 1] : undefined,
               );
             }}
           />

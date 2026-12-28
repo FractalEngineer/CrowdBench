@@ -238,31 +238,35 @@ export function relativeSurface(grid: SurfaceGrid, peak = surfacePeak(grid)) {
 
 // Space cross wires and cap voltage wires so dense extrapolation stays legible.
 // Null separators prevent Plotly from joining unrelated lines or sensor gaps.
-export function wireGrid(grid: SurfaceGrid, maxRows = grid.y.length) {
+export function wireGrid(grid: SurfaceGrid, maxRows = grid.y.length, lift = 0) {
   const x: (number | null)[] = [],
     y: (number | null)[] = [],
     z: (number | null)[] = [];
   function point(i: number, j: number) {
     x.push(grid.x[j]);
     y.push(grid.y[i]);
-    z.push(grid.z[i][j]);
+    const value = grid.z[i][j];
+    z.push(value === null ? null : value + lift);
   }
   function end() {
     x.push(null);
     y.push(null);
     z.push(null);
   }
-  const rowStride = Math.max(1, Math.ceil(grid.y.length / maxRows));
-  const rowIndexes = grid.y
-    .map((_, i) => i)
-    .filter((i) => i % rowStride === 0 || i === grid.y.length - 1);
+  function sampleIndexes(length: number, limit: number) {
+    if (length <= 0) return [];
+    if (length <= limit) return Array.from({ length }, (_, index) => index);
+    if (limit <= 1) return [0];
+    return Array.from({ length: limit }, (_, index) =>
+      Math.round((index * (length - 1)) / (limit - 1)),
+    );
+  }
+  const rowIndexes = sampleIndexes(grid.y.length, Math.max(1, maxRows));
   rowIndexes.forEach((i) => {
     grid.x.forEach((_, j) => point(i, j));
     end();
   });
-  const stride = Math.max(1, Math.ceil(grid.x.length / 48));
-  grid.x.forEach((_, j) => {
-    if (j % stride !== 0 && j !== grid.x.length - 1) return;
+  sampleIndexes(grid.x.length, 48).forEach((j) => {
     rowIndexes.forEach((i) => point(i, j));
     end();
   });

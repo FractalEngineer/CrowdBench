@@ -1,5 +1,5 @@
 import { parseImport } from "./import";
-import { ChartLibrary, ChartPlot } from "./ChartLibrary";
+import { ChartLibrary, ChartPlot, MAX_CHART_COMPARISON } from "./ChartLibrary";
 import type { SavedView } from "./SweepViewer";
 import {
   findCharts,
@@ -76,6 +76,10 @@ import {
 const defaultComparison = [
   "public-20a0d6ab-0614-457d-95e9-b8078cd1ca99", // Wonky Nips
   "public-a57c7659-9ee8-4cae-9d8f-247db09d27a6", // Stout
+];
+const defaultChartComparison = [
+  "public-184cf282-c3d6-4fb4-89e1-4ae78e12ee4d", // TEBS Lucid, HQ 3522
+  "public-f90dd58c-868a-4c54-a522-db35315df2d5", // FREN G-Wing, HQ 3522
 ];
 const columns = {
   source: "Source",
@@ -264,7 +268,19 @@ export default function App() {
       const items = local.filter((e) => !e.layers);
       const chartList = [...local.filter((e) => e.layers), ...communityCharts];
       setCharts(chartList);
-      selectCharts(chartList.slice(0, 1).map((e) => e.id));
+      const preferredCharts = defaultChartComparison.filter((id) =>
+        chartList.some((e) => e.id === id),
+      );
+      const fallbackCharts = [...chartList]
+        .sort(
+          (a, b) =>
+            Date.parse(b.submittedAt ?? "") - Date.parse(a.submittedAt ?? ""),
+        )
+        .map((e) => e.id)
+        .filter((id) => !preferredCharts.includes(id));
+      selectCharts(
+        [...preferredCharts, ...fallbackCharts].slice(0, MAX_CHART_COMPARISON),
+      );
       db.close();
       items.push(...community);
       setEntries(items);

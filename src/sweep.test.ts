@@ -6,6 +6,7 @@ import {
   prepareSweep,
   sharedVoltageAxis,
   surface,
+  wireGrid,
   type Run,
 } from "./sweep";
 
@@ -87,6 +88,38 @@ describe("sweep-only clipping", () => {
       y: grid.y,
       z: [[], []],
     });
+  });
+});
+
+describe("wire grid", () => {
+  it("samples evenly spaced voltage rows and time columns including both edges", () => {
+    const grid = {
+      x: Array.from({ length: 100 }, (_, index) => index),
+      y: Array.from({ length: 20 }, (_, index) => index),
+      z: Array.from({ length: 20 }, () =>
+        Array.from({ length: 100 }, (_, index) => index),
+      ),
+    };
+    const wire = wireGrid(grid, 6);
+    const numericY = wire.y.filter(
+      (value): value is number => typeof value === "number",
+    );
+    const numericX = wire.x.filter(
+      (value): value is number => typeof value === "number",
+    );
+    expect(new Set(numericY).size).toBe(6);
+    expect(Math.min(...numericY)).toBe(0);
+    expect(Math.max(...numericY)).toBe(19);
+    expect(new Set(numericX).size).toBe(100);
+    const verticalX = wire.x
+      .slice(6 * (grid.x.length + 1))
+      .filter((value): value is number => typeof value === "number");
+    expect(new Set(verticalX).size).toBe(48);
+    expect(Math.min(...verticalX)).toBe(0);
+    expect(Math.max(...verticalX)).toBe(99);
+    expect(wire.x.filter((value) => value === null)).toHaveLength(6 + 48);
+    const lifted = wireGrid(grid, 6, 0.5);
+    expect(lifted.z.find((value) => value !== null)).toBe(0.5);
   });
 });
 

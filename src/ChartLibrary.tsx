@@ -425,6 +425,9 @@ export function ChartLibrary({
                           ? metrics[activeMetrics[0]].color
                           : "currentColor"
                       }
+                      strokeOpacity={
+                        selected.length > 1 && index === 0 ? 0.9 : 1
+                      }
                       strokeWidth="2"
                       strokeDasharray={chartPattern(index).dash}
                     />

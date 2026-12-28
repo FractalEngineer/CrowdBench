@@ -33,6 +33,11 @@ try {
   }
   await p.locator(".recharts-line-curve").first().waitFor();
   await checkDefaults();
+  await expect(p.locator(".topbar")).toHaveCount(0);
+  const themeToggle = p.locator(
+    '.sidebar-footer button[aria-label="Switch theme"]',
+  );
+  await expect(themeToggle).toBeVisible();
   await expectCompactTableTools();
   await expect(p.locator(".runs thead")).toContainText("Stator ⌀ (mm)");
   await expect(p.locator(".runs thead")).toContainText("Stator H");
@@ -191,6 +196,11 @@ try {
     "src",
     /betabench-icon\.svg$/,
   );
+  await expect(themeToggle).toBeVisible();
+  await themeToggle.click();
+  await expect(p.locator(".app-shell")).toHaveAttribute("data-theme", "light");
+  await themeToggle.click();
+  await expect(p.locator(".app-shell")).toHaveAttribute("data-theme", "dark");
   await p.locator(".sidebar-toggle").click();
   await p.screenshot({ path: "test-results/library.png" });
   await p.evaluate(async () => {

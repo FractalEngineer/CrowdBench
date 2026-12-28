@@ -604,40 +604,19 @@ export default function App() {
               alt="BetaBench"
             />
           </a>
-          <a
-            className="source-link"
-            title="View source on GitHub"
-            href="https://github.com/FractalEngineer/CrowdBench"
-          >
-            <Github size={19} />
-          </a>
-        </footer>
-      </aside>
-      <main>
-        <header className="topbar">
-          <h1>
-            {adding
-              ? draft?.id
-                ? "Edit setup"
-                : "Import runs"
-              : chartsTab
-                ? "3D charts"
-                : "Run library"}
-          </h1>
-          <div className="actions">
-            {!adding && (
-              <button
-                disabled={busy}
-                className="primary"
-                onClick={() => navigate(true)}
-              >
-                <Upload size={16} />
-                Import runs
-              </button>
-            )}
+          <div className="sidebar-footer-actions">
+            <a
+              className="source-link"
+              title="View source on GitHub"
+              href="https://github.com/FractalEngineer/CrowdBench"
+            >
+              <Github size={19} />
+            </a>
             <button
-              className="icon"
+              type="button"
+              className="icon theme-toggle"
               aria-label="Switch theme"
+              title="Switch theme"
               onClick={() => {
                 localStorage.theme = light ? "dark" : "light";
                 theme(!light);
@@ -646,7 +625,9 @@ export default function App() {
               {light ? <Moon size={17} /> : <Sun size={17} />}
             </button>
           </div>
-        </header>
+        </footer>
+      </aside>
+      <main>
         <div className="content">
           {error && <div role="alert">{error}</div>}
           {adding ? (

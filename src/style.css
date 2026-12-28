@@ -223,6 +223,12 @@ nav .nav-active {
   flex-direction: column;
   gap: 8px;
 }
+.sidebar-footer-actions {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 2px;
+}
 .companion-link {
   display: flex;
   flex-direction: column;
@@ -254,6 +260,18 @@ nav .nav-active {
   color: var(--muted);
   padding: 8px;
   align-self: center;
+}
+.theme-toggle {
+  background: transparent;
+  border-color: transparent;
+  color: var(--muted);
+}
+.theme-toggle:hover:not(:disabled) {
+  color: var(--accent);
+}
+.sidebar.collapsed .sidebar-footer-actions {
+  flex-direction: column;
+  gap: 0;
 }
 main {
   min-width: 0;
@@ -659,7 +677,7 @@ main {
   }
   .app-shell:has(.companion-link) {
     position: relative;
-    padding-bottom: 88px;
+    padding-bottom: 120px;
   }
   .sidebar-footer {
     position: absolute;

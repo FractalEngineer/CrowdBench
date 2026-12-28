@@ -13,7 +13,7 @@ _Three published hardware runs compared in the browser. The first selected run i
 
 ## Use
 
-Open CrowdBench in the Chrome profile you use for BetaBench. The community library is read-only and works without a flight controller. Use **Run library** to browse it or **Import runs** to add your own recordings.
+Open CrowdBench in the Chrome profile you use for BetaBench. The community library is read-only and works without a flight controller. Use **Run library** to browse it or **Import runs** to add your own recordings. The theme switcher sits in the sidebar footer.
 
 To bring in a recording, choose **Find local runs and charts** to copy a saved BetaBench run from the same browser profile and origin. Originals are left unchanged. For recordings from another device or origin, choose **Choose files** and add BetaBench CSV or JSON exports. Drop one or more files, or select them together. Runs and 3D charts can be imported together and reviewed in sequence.
 

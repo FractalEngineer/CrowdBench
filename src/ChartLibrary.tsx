@@ -13,6 +13,7 @@ import {
   CircleHelp,
   Columns3,
   Download,
+  Filter,
   GripHorizontal,
   HardDrive,
   Globe,
@@ -464,15 +465,21 @@ export function ChartLibrary({
           <div className="table-tools">
             <div className="field-picker" ref={fieldMenuRef}>
               <button
+                className="table-tool-button"
                 aria-expanded={fieldMenu}
                 aria-controls="chart-fields"
                 onClick={() => setFieldMenu(!fieldMenu)}
               >
-                <Columns3 size={15} />
+                <Columns3 size={13} aria-hidden="true" />
                 Fields
               </button>
             </div>
-            <button aria-expanded={expanded} onClick={() => expand(!expanded)}>
+            <button
+              className="table-tool-button"
+              aria-expanded={expanded}
+              onClick={() => expand(!expanded)}
+            >
+              <Filter size={13} aria-hidden="true" />
               Filters{activeCount ? " (" + activeCount + ")" : ""}
             </button>
             {(activeCount > 0 || query) && (

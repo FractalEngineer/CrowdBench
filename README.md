@@ -35,7 +35,7 @@ Choose **Publish** on a local chart to review its public JSON and prepare one Gi
 
 ## Library and comparison
 
-The library separates browser copies from **Community** records published in this repository. Use **Source** to filter Local and Community runs, and **Status** to distinguish Published and Unpublished entries. The remaining filter groups cover motor, propeller, ESC, FC, test conditions and notes. Equivalent propeller dimensions share a filter value. **Fields** controls which table columns are shown, column headings sort the table, and the newest submissions appear first. Search matches run names, hardware and setup text.
+The library separates browser copies from **Community** records published in this repository. Use **Source** to filter Local and Community runs, and **Status** to distinguish Published and Unpublished entries. The remaining filter groups cover motor, propeller, ESC, FC, test conditions and notes. Equivalent propeller dimensions share a filter value. **Fields** controls which table columns are shown, column headings sort the table, and the newest submissions appear first. Search matches run names, hardware and setup text. The **Fields** and funnel-marked **Filters** controls and their search field use a compact 18 px toolbar row to leave more vertical room for the table.
 
 ![CrowdBench library filters grouped by Library, Motor, Propeller, ESC, FC and Test](docs/images/filters.png)
 

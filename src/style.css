@@ -1296,10 +1296,20 @@ body.resizing-rows {
 }
 .table-tools > input {
   width: 220px;
+  height: 18px;
+  padding: 0 7px;
+  font-size: 11px;
   margin-left: 0;
 }
 .field-picker {
   position: relative;
+}
+.table-tools .table-tool-button {
+  flex-shrink: 0;
+  height: 18px;
+  padding: 0 7px;
+  gap: 4px;
+  font-size: 11px;
 }
 .field-menu {
   flex: 0 1 auto;

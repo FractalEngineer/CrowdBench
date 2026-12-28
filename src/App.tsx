@@ -40,6 +40,7 @@ import {
   FileUp,
   X,
   Columns3,
+  Filter,
   GripHorizontal,
 } from "lucide-react";
 import {
@@ -926,18 +927,21 @@ export default function App() {
                     <div className="table-tools">
                       <div className="field-picker" ref={fieldMenuRef}>
                         <button
+                          className="table-tool-button"
                           aria-expanded={fieldMenu}
                           aria-controls="run-fields"
                           onClick={() => setFieldMenu(!fieldMenu)}
                         >
-                          <Columns3 size={15} />
+                          <Columns3 size={13} aria-hidden="true" />
                           Fields
                         </button>
                       </div>
                       <button
+                        className="table-tool-button"
                         aria-expanded={expanded}
                         onClick={() => expand(!expanded)}
                       >
+                        <Filter size={13} aria-hidden="true" />
                         Filters{activeCount ? " (" + activeCount + ")" : ""}
                       </button>
                       {(activeCount > 0 || filter) && (

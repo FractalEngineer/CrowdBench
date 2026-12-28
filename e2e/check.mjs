@@ -20,8 +20,20 @@ try {
   await p.goto(process.argv[2] || "http://localhost:5192/CrowdBench/");
   const click = (name) =>
     p.getByRole("button", { name, exact: true }).first().click();
+  async function expectCompactTableTools() {
+    const tools = p.locator(".runs-panel .table-tools");
+    const fields = tools.getByRole("button", { name: "Fields", exact: true });
+    const filters = tools.getByRole("button", { name: "Filters", exact: true });
+    await expect(fields).toHaveCSS("height", "18px");
+    await expect(fields).toHaveCSS("font-size", "11px");
+    await expect(filters).toHaveCSS("height", "18px");
+    await expect(filters).toHaveCSS("font-size", "11px");
+    await expect(filters.locator("svg")).toHaveCount(1);
+    await expect(tools.locator("input").first()).toHaveCSS("height", "18px");
+  }
   await p.locator(".recharts-line-curve").first().waitFor();
   await checkDefaults();
+  await expectCompactTableTools();
   await expect(p.locator(".runs thead")).toContainText("Stator ⌀ (mm)");
   await expect(p.locator(".runs thead")).toContainText("Stator H");
   await expect(p.locator(".runs thead")).toContainText("Motor connection");
@@ -489,6 +501,7 @@ try {
   await expect(clearSelection).toBeDisabled();
   await click("3D charts");
   await p.locator(".sweep-graph").waitFor();
+  await expectCompactTableTools();
   const comparisonHeading = p.locator(".comparison-panel > .section-heading");
   await expect(comparisonHeading.locator("h2")).toHaveText(
     "Chart review and comparison",

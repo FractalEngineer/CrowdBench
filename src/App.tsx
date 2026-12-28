@@ -163,6 +163,7 @@ export default function App() {
     "throttle",
     "current",
     "power",
+    "thrustG",
     "efficiency",
   ]);
   const [smooth, setSmooth] = useState(() => {

@@ -12,10 +12,10 @@ try {
       /#1 Community · Lucid-AIO_0802_25k_WONKYNIPS_GF-1610/,
       /#2 Community · Lucid-AIO_0802_25k_STOUT_GF-1610/,
     ]);
-    await expect(p.locator(".metric-selector input:checked")).toHaveCount(4);
-    for (const k of ["Throttle", "Current", "Power", "Efficiency"])
+    await expect(p.locator(".metric-selector input:checked")).toHaveCount(5);
+    for (const k of ["Throttle", "Current", "Power", "Thrust", "Efficiency"])
       await expect(p.getByLabel("Show " + k, { exact: true })).toBeChecked();
-    await expect(p.locator(".recharts-line-curve")).toHaveCount(8);
+    await expect(p.locator(".recharts-line-curve")).toHaveCount(10);
   }
   await p.goto(process.argv[2] || "http://localhost:5192/CrowdBench/");
   const click = (name) =>

@@ -360,6 +360,19 @@ main {
 .section-heading > button {
   margin-left: auto;
 }
+.section-heading > .chart-controls-help {
+  margin-left: 0;
+  padding: 2px;
+  min-width: 0;
+  border: 0;
+  background: transparent;
+  color: var(--muted);
+  cursor: help;
+}
+.section-heading > .chart-controls-help:hover:not(:disabled) {
+  color: var(--text);
+  border-color: transparent;
+}
 .section-heading > .actions {
   margin-left: auto;
 }
@@ -1159,8 +1172,7 @@ dialog strong {
 }
 .comparison-panel > .section-heading,
 .comparison-panel > .metric-selector,
-.comparison-panel > .legend,
-.comparison-panel > .chart-instructions {
+.comparison-panel > .legend {
   flex-shrink: 0;
 }
 .comparison-panel > .chart {
@@ -1175,9 +1187,8 @@ dialog strong {
   min-height: 0;
   margin-bottom: 0;
 }
-.comparison-panel > .sweep-library > .section-heading {
+.comparison-panel > .sweep-library > .metric-selector {
   flex-shrink: 0;
-  margin-top: 0;
 }
 .comparison-panel .sweep-graph-shell {
   display: flex;
@@ -1197,11 +1208,6 @@ dialog strong {
   height: auto;
   min-height: 180px;
   margin: 8px 0;
-}
-.chart-instructions {
-  margin: 4px 0 0;
-  text-align: center;
-  font-size: 11px;
 }
 .comparison-message {
   flex: 1;
@@ -1401,34 +1407,44 @@ body.resizing-rows {
   border: 1px solid var(--border);
   border-radius: 4px;
 }
-.sweep-library .section-heading {
-  margin: 16px 0 0;
+.sweep-library .metric-selector {
+  gap: 10px;
 }
-.voltage-resolution {
+.sweep-library .metric-selector select {
+  height: 20px;
+  padding: 0 4px;
+  font-size: 12px;
+  border-radius: 3px;
+}
+.chart-extrapolation {
   display: inline-flex;
   align-items: center;
-  gap: 8px;
-  margin-left: 6px;
-  padding-left: 14px;
+  gap: 6px;
+  padding-left: 10px;
   border-left: 1px solid var(--border);
   color: var(--muted);
   font-size: 12px;
   white-space: nowrap;
   cursor: pointer;
 }
-.voltage-resolution strong {
+.chart-extrapolation strong {
   min-width: 42px;
   color: var(--text);
   font-variant-numeric: tabular-nums;
 }
-.voltage-resolution input[type="range"] {
-  width: 110px;
+.chart-extrapolation input[type="range"] {
+  width: 90px;
   margin: 0;
   padding: 0;
   border: 0;
   border-radius: 0;
   background: transparent;
   accent-color: var(--accent);
+}
+.sweep-library .metric-selector .chart-reset-view {
+  margin-left: auto;
+  height: 18px;
+  padding: 0 7px;
 }
 .sweep-library summary {
   cursor: pointer;

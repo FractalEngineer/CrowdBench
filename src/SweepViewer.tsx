@@ -1,5 +1,6 @@
 import type { Data, Scene, PlotlyHTMLElement } from "plotly.js";
 import { useEffect, useMemo, useRef, useState } from "react";
+import { RotateCcw } from "lucide-react";
 
 import { SweepCursor } from "./SweepCursor";
 import type { LoadUnit } from "./calibration";
@@ -23,12 +24,8 @@ import {
   type Sweep,
 } from "./sweep";
 
-const views = {
-  Orbit: { x: 1.35, y: -1.7, z: 1.1 },
-  Front: { x: 0, y: -2.2, z: 0 },
-  Side: { x: 2.2, y: 0, z: 0 },
-  Top: { x: 0, y: 0, z: 2.2 },
-};
+const defaultEye = { x: 1.35, y: -1.7, z: 1.1 };
+const defaultAspectRatio = { x: 1.33, y: 0.89, z: 0.72 };
 
 type Chart = { id: string; rows: Sweep };
 const patterns = ["solid", "dash", "dot"] as const;
@@ -48,7 +45,6 @@ function wireOpacity(index: number, comparing: boolean) {
 }
 
 export type SavedView = {
-  name: keyof typeof views;
   camera?: Scene["camera"];
   aspectratio?: Scene["aspectratio"];
   metrics?: Metric[];
@@ -93,10 +89,7 @@ export function Viewer({
           : "voltage",
       ],
   );
-  const [view, setView] = useState({
-    name: savedView.name,
-    revision: 1,
-  });
+  const [revision, setRevision] = useState(1);
   const [error, setError] = useState("");
   const graph = useRef<HTMLDivElement>(null);
   const [plot, setPlot] = useState<PlotlyHTMLElement>();
@@ -120,9 +113,7 @@ export function Viewer({
           const raw = surface(rows, metric, unit, motor);
           if (isMotorMetric(metric) && !rows[0].run.selected.includes(motor))
             raw.z.forEach((row) => row.fill(null));
-          return sharedVoltages
-            ? extrapolateSurface(raw, sharedVoltages)
-            : raw;
+          return sharedVoltages ? extrapolateSurface(raw, sharedVoltages) : raw;
         });
         const peak = multi ? Math.max(...grids.map(surfacePeak)) : 0;
         return grids.map((raw, index) => {
@@ -137,9 +128,8 @@ export function Viewer({
           const grid = multi ? relativeSurface(raw, peak) : raw;
           const traces: Data[] = [];
           const visible = hasSurface(raw);
-          // Measurement color is the stable identity. Compared charts share
-          // that hue and separate through fill opacity, wire density and the
-          // same solid/dashed/dotted pattern used in the Run Library.
+          // Measurement color is the stable identity. Compared charts keep
+          // that hue and separate through opacity and line style.
           const color = info.color;
           if (visible) {
             const display = displaySurface(grid);
@@ -162,10 +152,7 @@ export function Viewer({
               traces.push({
                 type: "scatter3d",
                 mode: "lines",
-                ...wireGrid(
-                  display,
-                  comparing ? Math.max(10, 26 - index * 8) : 24,
-                ),
+                ...wireGrid(display, comparing ? 26 : 24),
                 connectgaps: false,
                 line: {
                   color,
@@ -216,15 +203,18 @@ export function Viewer({
       }
     | undefined
   >(undefined);
+  const rememberScene = (current: PlotlyHTMLElement) => {
+    const scene = current.layout.scene;
+    if (scene?.camera) savedView.camera = scene.camera;
+    if (scene?.aspectratio) savedView.aspectratio = scene.aspectratio;
+  };
   // Plotly stores orthographic zoom in aspectratio and pan/rotation in camera.
   // Keep both even when the last trace is hidden and its canvas is removed.
   useEffect(
     () => () => {
       const current = rendered.current;
       if (!current) return;
-      const scene = current.plot.layout.scene;
-      savedView.camera = scene?.camera;
-      savedView.aspectratio = scene?.aspectratio;
+      rememberScene(current.plot);
       current.purge();
       rendered.current = undefined;
     },
@@ -234,8 +224,7 @@ export function Viewer({
     savedView.metrics = selected;
     savedView.motor = preferredMotor;
     savedView.voltageResolution = voltageResolution;
-    savedView.name = view.name;
-  }, [selected, preferredMotor, voltageResolution, view, savedView]);
+  }, [selected, preferredMotor, voltageResolution, savedView]);
   useEffect(() => {
     onMetricsChange?.(selected);
   }, [onMetricsChange, selected]);
@@ -251,49 +240,37 @@ export function Viewer({
         const styles = getComputedStyle(el);
         const gridcolor = styles.getPropertyValue("--border");
         const axis = { gridcolor, zerolinecolor: gridcolor, showspikes: false };
-        const previous = rendered.current;
-        const preserved = previous
-          ? previous.revision === view.revision
-            ? previous.plot.layout.scene
-            : undefined
-          : savedView;
+        const preserved = savedView;
         const camera = preserved?.camera ?? {
-          eye: { ...views[view.name] },
-          up: view.name === "Top" ? { x: 0, y: 1, z: 0 } : { x: 0, y: 0, z: 1 },
+          eye: { ...defaultEye },
+          up: { x: 0, y: 0, z: 1 },
           projection: { type: "orthographic" },
         };
         const plot = await P.react(
           el,
           layers.flatMap((l) => l.traces),
           {
-            uirevision: view.revision,
+            uirevision: revision,
             margin: { l: 4, r: 4, t: 8, b: 4 },
             paper_bgcolor: "transparent",
             font: { color: styles.color },
             scene: {
               aspectmode: "manual",
-              aspectratio:
-                preserved?.aspectratio ??
-                (view.name === "Orbit"
-                  ? { x: 1.33, y: 0.89, z: 0.72 }
-                  : { x: 1.7, y: 1.1, z: 0.9 }),
+              aspectratio: preserved?.aspectratio ?? { ...defaultAspectRatio },
               xaxis: {
                 ...axis,
-                visible: view.name !== "Side",
                 range: [axes.start, axes.end],
                 title: { text: "Profile time (s)" },
               },
               yaxis: {
                 ...axis,
                 title: { text: "Start VBat (V)" },
-                visible: view.name !== "Front",
                 range: [axes.voltages[0], axes.voltages.at(-1)!],
                 tickvals:
                   comparing || sharedVoltages ? undefined : axes.voltages,
               },
               zaxis: {
                 ...axis,
-                visible: view.name !== "Top",
                 title: { text: label },
               },
               camera,
@@ -303,11 +280,16 @@ export function Viewer({
           { responsive: true, scrollZoom: true, displaylogo: false },
         );
         if (active) {
+          rememberScene(plot);
+          plot.removeAllListeners("plotly_relayout");
+          plot.removeAllListeners("plotly_relayouting");
+          plot.on("plotly_relayout", () => rememberScene(plot));
+          plot.on("plotly_relayouting", () => rememberScene(plot));
           rendered.current = {
             plot,
             purge: () => P.purge(el),
             resize: () => P.Plots.resize(el),
-            revision: view.revision,
+            revision,
           };
           setPlot(plot);
         }
@@ -324,7 +306,7 @@ export function Viewer({
   }, [
     layers,
     axes,
-    view,
+    revision,
     label,
     theme,
     hasFaces,
@@ -369,73 +351,73 @@ export function Viewer({
           ))}
         </div>
       )}
-      <div className="section-heading">
-        <div className="actions">
-          <MetricSelector
-            ariaPrefix="Surface"
-            selected={selected}
-            onChange={setSelected}
-            unit={unit}
-            showMotorTelemetry={motors.length > 0}
-          />
-          {selected.some(isMotorMetric) && (
-            <select
-              aria-label="Surface motor"
-              value={motor}
-              onChange={(e) => setMotor(Number(e.target.value))}
-            >
-              {motors.map((m) => (
-                <option key={m} value={m}>
-                  M{m + 1}
-                </option>
-              ))}
-            </select>
-          )}
-          <label
-            className="voltage-resolution"
-            title="Resample surfaces to a shared starting-voltage grid. Off keeps measured layers; 0.20 V through 0.01 V interpolate between layers and extrapolate slightly at shared edges for smoother cursor readings."
+      <MetricSelector
+        ariaPrefix="Surface"
+        selected={selected}
+        onChange={setSelected}
+        unit={unit}
+        showMotorTelemetry={motors.length > 0}
+      >
+        {selected.some(isMotorMetric) && (
+          <select
+            className="chart-motor-select"
+            aria-label="Surface motor"
+            value={motor}
+            onChange={(e) => setMotor(Number(e.target.value))}
           >
-            <span>
-              VBat resolution{" "}
-              <strong>
-                {voltageResolution === undefined
-                  ? "Off"
-                  : voltageResolution.toFixed(2) + " V"}
-              </strong>
-            </span>
-            <input
-              type="range"
-              aria-label="VBat resolution"
-              aria-valuetext={
-                voltageResolution === undefined
-                  ? "Off"
-                  : voltageResolution.toFixed(2) + " volts"
-              }
-              min="0"
-              max="20"
-              step="1"
-              value={resolutionStep}
-              onChange={(event) => {
-                const step = Number(event.target.value);
-                setVoltageResolution(
-                  step ? Number((0.21 - step * 0.01).toFixed(2)) : undefined,
-                );
-              }}
-            />
-          </label>
-        </div>
-        <div className="actions">
-          {(Object.keys(views) as (keyof typeof views)[]).map((name) => (
-            <button
-              type="button"
-              key={name}
-              onClick={() => setView({ name, revision: view.revision + 1 })}
-            >
-              {name}
-            </button>
-          ))}
-        </div>
-      </div>
+            {motors.map((m) => (
+              <option key={m} value={m}>
+                M{m + 1}
+              </option>
+            ))}
+          </select>
+        )}
+        <label
+          className="chart-extrapolation"
+          title="Resample surfaces to a shared starting-voltage grid. Off keeps measured layers; 0.20 V through 0.01 V interpolate between layers and extrapolate slightly at shared edges for smoother cursor readings."
+        >
+          <span>
+            Extrapolation{" "}
+            <strong>
+              {voltageResolution === undefined
+                ? "Off"
+                : voltageResolution.toFixed(2) + " V"}
+            </strong>
+          </span>
+          <input
+            type="range"
+            aria-label="Extrapolation"
+            aria-valuetext={
+              voltageResolution === undefined
+                ? "Off"
+                : voltageResolution.toFixed(2) + " volts"
+            }
+            min="0"
+            max="20"
+            step="1"
+            value={resolutionStep}
+            onChange={(event) => {
+              const step = Number(event.target.value);
+              setVoltageResolution(
+                step ? Number((0.21 - step * 0.01).toFixed(2)) : undefined,
+              );
+            }}
+          />
+        </label>
+        <button
+          type="button"
+          className="chart-reset-view"
+          onClick={() => {
+            delete savedView.camera;
+            delete savedView.aspectratio;
+            setRevision((value) => value + 1);
+          }}
+          title="Reset the 3D view"
+        >
+          <RotateCcw size={13} aria-hidden="true" />
+          Reset view
+        </button>
+      </MetricSelector>
       {!selected.length && <p>Select a measurement to draw its surface.</p>}
       {multi && (
         <p>

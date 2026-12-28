@@ -449,15 +449,61 @@ try {
   await expect(clearSelection).toBeDisabled();
   await click("3D charts");
   await p.locator(".sweep-graph").waitFor();
-  const voltageResolution = p.getByRole("slider", { name: "VBat resolution" });
-  await expect(voltageResolution).toHaveValue("0");
-  await expect(p.locator(".voltage-resolution strong")).toHaveText("Off");
-  await voltageResolution.focus();
-  await voltageResolution.press("ArrowRight");
-  await expect(voltageResolution).toHaveValue("1");
-  await expect(p.locator(".voltage-resolution strong")).toHaveText("0.20 V");
-  await voltageResolution.press("Home");
-  await expect(voltageResolution).toHaveValue("0");
+  const comparisonHeading = p.locator(".comparison-panel > .section-heading");
+  await expect(comparisonHeading.locator("h2")).toHaveText(
+    "Chart review and comparison",
+  );
+  await expect(comparisonHeading).toContainText("1 of 2 selected");
+  await expect(p.locator(".chart-controls-help")).toHaveAttribute(
+    "title",
+    "Drag to rotate · Scroll to zoom · Shift-drag to pan · Click a point to lock the cursor",
+  );
+  await expect(p.locator(".chart-instructions")).toHaveCount(0);
+  await expect(p.getByRole("button", { name: "Reset view" })).toBeVisible();
+  for (const preset of ["Orbit", "Front", "Side", "Top"])
+    await expect(
+      p.getByRole("button", { name: preset, exact: true }),
+    ).toHaveCount(0);
+  const sweep = p.locator(".sweep-graph");
+  const readChartView = () =>
+    sweep.evaluate((el) => ({
+      camera: el.layout.scene.camera,
+      aspectratio: el.layout.scene.aspectratio,
+    }));
+  const sweepBox = await sweep.boundingBox();
+  expect(sweepBox).not.toBeNull();
+  await p.mouse.move(
+    sweepBox.x + sweepBox.width / 2,
+    sweepBox.y + sweepBox.height / 2,
+  );
+  await p.mouse.down();
+  await p.mouse.move(
+    sweepBox.x + sweepBox.width / 2 + 90,
+    sweepBox.y + sweepBox.height / 2 + 40,
+    { steps: 8 },
+  );
+  await p.mouse.up();
+  await p.mouse.wheel(0, -300);
+  await p.waitForTimeout(300);
+  const reviewedView = JSON.stringify(await readChartView());
+  const surfaceVoltage = p.getByLabel("Surface Voltage", { exact: true });
+  await surfaceVoltage.check();
+  await expect
+    .poll(async () => JSON.stringify(await readChartView()))
+    .toBe(reviewedView);
+  await surfaceVoltage.uncheck();
+  await expect
+    .poll(async () => JSON.stringify(await readChartView()))
+    .toBe(reviewedView);
+  const extrapolation = p.getByRole("slider", { name: "Extrapolation" });
+  await expect(extrapolation).toHaveValue("0");
+  await expect(p.locator(".chart-extrapolation strong")).toHaveText("Off");
+  await extrapolation.focus();
+  await extrapolation.press("ArrowRight");
+  await expect(extrapolation).toHaveValue("1");
+  await expect(p.locator(".chart-extrapolation strong")).toHaveText("0.20 V");
+  await extrapolation.press("Home");
+  await expect(extrapolation).toHaveValue("0");
   const chartLegend = p.locator(".comparison-panel > .legend button");
   await expect(chartLegend).toHaveCount(1);
   await expect(chartLegend.first()).toContainText("#1 Community ·");
@@ -469,21 +515,77 @@ try {
     .locator('tbody input[type="checkbox"]:not(:checked)')
     .first()
     .check();
+  await expect
+    .poll(async () => JSON.stringify(await readChartView()))
+    .toBe(reviewedView);
+  await expect(comparisonHeading).toContainText("2 of 2 selected");
   await expect(chartLegend).toHaveCount(2);
-  await expect(chartLegend.first().locator("svg path")).toHaveAttribute(
+  await expect(chartLegend.first().locator("svg path").first()).toHaveAttribute(
     "stroke",
     "#35c581",
   );
-  await expect(chartLegend.nth(1).locator("svg path")).toHaveAttribute(
+  await expect(chartLegend.nth(1).locator("svg path").first()).toHaveAttribute(
     "stroke-dasharray",
     "7 4",
   );
-  await expect(chartLegend.nth(1).locator("svg path")).toHaveAttribute(
+  await expect(chartLegend.nth(1).locator("svg path").first()).toHaveAttribute(
     "stroke",
     "#35c581",
   );
+  await expect(
+    chartTable.locator('tbody input[type="checkbox"]:not(:checked)').first(),
+  ).toBeDisabled();
+  await extrapolation.fill("16");
+  await expect(extrapolation).toHaveValue("16");
+  await expect(p.locator(".chart-extrapolation strong")).toHaveText("0.05 V");
+  await expect
+    .poll(async () =>
+      p.locator(".sweep-graph").evaluate((el) => {
+        const wires = (el.data ?? []).filter(
+          (trace) => trace.type === "scatter3d",
+        );
+        if (wires.length !== 2) return false;
+        const rows = wires.map(
+          (trace) => new Set((trace.y ?? []).filter((v) => v !== null)).size,
+        );
+        return rows[0] === rows[1] && rows[0] > 15;
+      }),
+    )
+    .toBe(true);
+  const plot = await p.locator(".sweep-graph").evaluate((el) => {
+    const data = el.data ?? [];
+    return {
+      colors: data.map((trace) =>
+        trace.type === "surface"
+          ? trace.colorscale?.[0]?.[1]
+          : trace.line?.color,
+      ),
+      surfaceOpacity: data
+        .filter((trace) => trace.type === "surface")
+        .map((trace) => Number(trace.opacity.toFixed(2))),
+      wireOpacity: data
+        .filter((trace) => trace.type === "scatter3d")
+        .map((trace) => Number(trace.opacity.toFixed(2))),
+      wireDash: data
+        .filter((trace) => trace.type === "scatter3d")
+        .map((trace) => trace.line?.dash),
+    };
+  });
+  expect(plot).toEqual({
+    colors: ["#35c581", "#35c581", "#35c581", "#35c581"],
+    surfaceOpacity: [0.34, 0.1],
+    wireOpacity: [0.9, 0.74],
+    wireDash: ["solid", "dash"],
+  });
   await chartLegend.nth(1).click();
   await expect(chartLegend).toHaveCount(1);
+  await expect
+    .poll(async () => JSON.stringify(await readChartView()))
+    .toBe(reviewedView);
+  await expect(comparisonHeading).toContainText("1 of 2 selected");
+  await expect(
+    chartTable.locator('tbody input[type="checkbox"]:not(:checked)').first(),
+  ).toBeEnabled();
   await p.setViewportSize({ width: 3840, height: 1600 });
   await p.waitForTimeout(300);
   const wideContent = await p.locator(".content").boundingBox();

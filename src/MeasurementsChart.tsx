@@ -5,6 +5,7 @@ import {
   useRef,
   useState,
   type PointerEvent as ReactPointerEvent,
+  type ReactNode,
   type RefObject,
 } from "react";
 import {
@@ -58,6 +59,7 @@ export function MetricSelector({
   onSmoothChange,
   zoomed = false,
   onResetZoom,
+  children,
 }: {
   selected: Metric[];
   onChange: (m: Metric[]) => void;
@@ -68,6 +70,7 @@ export function MetricSelector({
   onSmoothChange?: (value: boolean) => void;
   zoomed?: boolean;
   onResetZoom?: () => void;
+  children?: ReactNode;
 }) {
   return (
     <div className="metric-selector">
@@ -93,6 +96,7 @@ export function MetricSelector({
             )
           </label>
         ))}
+      {children}
       {onSmoothChange && (
         <label
           className="chart-smooth-toggle"

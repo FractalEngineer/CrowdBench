@@ -10,6 +10,7 @@ import {
 import {
   ArrowUpDown,
   Check,
+  CircleHelp,
   Columns3,
   Download,
   GripHorizontal,
@@ -38,6 +39,7 @@ import { measurementCount } from "./charts";
 import { chartPattern, metrics, type Metric } from "./MeasurementsChart";
 
 type ChartLog = Log & { id?: string };
+export const MAX_CHART_COMPARISON = 2;
 export function ChartPlot({
   entries,
   theme,
@@ -51,7 +53,7 @@ export function ChartPlot({
   compact?: boolean;
   onMetricsChange?: (metrics: Metric[]) => void;
 }) {
-  const local = useRef<SavedView>({ name: "Orbit" });
+  const local = useRef<SavedView>({});
   const charts = useMemo(
     () =>
       entries.map((entry, i) => ({
@@ -375,8 +377,17 @@ export function ChartLibrary({
     <div className="workspace" ref={workspaceRef} style={workspaceStyle}>
       <section className="panel comparison-panel">
         <div className="section-heading">
-          <h2>Chart comparison</h2>
-          <span>{selected.length} selected</span>
+          <h2>Chart review and comparison</h2>
+          <button
+            type="button"
+            className="chart-controls-help"
+            title="Drag to rotate · Scroll to zoom · Shift-drag to pan · Click a point to lock the cursor"
+          >
+            <CircleHelp size={14} aria-hidden="true" />
+          </button>
+          <span>
+            {selected.length} of {MAX_CHART_COMPARISON} selected
+          </span>
         </div>
         {selected.length ? (
           <>
@@ -411,15 +422,11 @@ export function ChartLibrary({
                 </button>
               ))}
             </div>
-            <p className="chart-instructions">
-              Drag to rotate · Scroll to zoom · Shift-drag to pan · Click a
-              point to lock the cursor
-            </p>
           </>
         ) : (
           <div className="chart-placeholder">
             {entries.length
-              ? "Select charts below to compare them."
+              ? "Select up to two charts below to compare them."
               : "Import a 3D chart to get started."}
           </div>
         )}
@@ -562,13 +569,14 @@ export function ChartLibrary({
                         type="checkbox"
                         aria-label={"Compare " + row.source + " " + row.name}
                         checked={checked}
-                        onChange={() =>
-                          select(
-                            checked
-                              ? ids.filter((id) => id !== e.id)
-                              : [...ids, e.id],
-                          )
+                        disabled={
+                          ids.length >= MAX_CHART_COMPARISON && !checked
                         }
+                        onChange={() => {
+                          if (checked) select(ids.filter((id) => id !== e.id));
+                          else if (ids.length < MAX_CHART_COMPARISON)
+                            select([...ids, e.id]);
+                        }}
                       />
                     </td>
                     {visibleColumns.map((key) => (

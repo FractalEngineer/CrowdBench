@@ -129,7 +129,7 @@ export default function App() {
   const [chartsTab, setChartsTab] = useState(false);
   const [charts, setCharts] = useState<Entry[]>([]);
   const [chartIds, selectCharts] = useState<string[]>([]);
-  const chartView = useRef<SavedView>({ name: "Orbit" });
+  const chartView = useRef<SavedView>({});
 
   const [review, submit] = useState<Entry | null>(null);
   const [light, theme] = useState(localStorage.theme === "light"),
@@ -813,7 +813,7 @@ export default function App() {
               >
                 <section className="panel comparison-panel">
                   <div className="section-heading">
-                    <h2>Run comparison</h2>
+                    <h2>Run review and comparison</h2>
                     <span>{selected.length} of 3 selected</span>
                   </div>
                   {selected.length ? (

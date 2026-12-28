@@ -555,7 +555,11 @@ try {
     sweep.evaluate((el) => ({
       camera: el.layout.scene.camera,
       aspectratio: el.layout.scene.aspectratio,
+      dragmode: el._fullLayout?.scene?.dragmode,
     }));
+  await expect
+    .poll(async () => sweep.evaluate((el) => el._fullLayout?.scene?.dragmode))
+    .toBe("turntable");
   const sweepBox = await sweep.boundingBox();
   expect(sweepBox).not.toBeNull();
   await p.mouse.move(
@@ -579,6 +583,9 @@ try {
   const reviewedView = JSON.stringify(await readChartView());
   const surfaceVoltage = p.getByLabel("Surface Voltage", { exact: true });
   await surfaceVoltage.check();
+  await expect(p.locator(".sweep-library")).not.toContainText(
+    "Each measurement uses its highest absolute value",
+  );
   await expect
     .poll(async () => JSON.stringify(await readChartView()))
     .toBe(reviewedView);
@@ -589,10 +596,20 @@ try {
   const extrapolation = p.getByRole("slider", { name: "Extrapolation" });
   await expect(extrapolation).toHaveValue("0");
   await expect(p.locator(".chart-extrapolation strong")).toHaveText("Off");
+  const extrapolationBox = await extrapolation.boundingBox();
+  expect(extrapolationBox).not.toBeNull();
   await extrapolation.focus();
   await extrapolation.press("ArrowRight");
   await expect(extrapolation).toHaveValue("1");
   await expect(p.locator(".chart-extrapolation strong")).toHaveText("0.20 V");
+  expect(
+    Math.abs((await extrapolation.boundingBox()).x - extrapolationBox.x),
+  ).toBeLessThan(0.5);
+  await extrapolation.fill("20");
+  await expect(p.locator(".chart-extrapolation strong")).toHaveText("0.01 V");
+  expect(
+    Math.abs((await extrapolation.boundingBox()).x - extrapolationBox.x),
+  ).toBeLessThan(0.5);
   await extrapolation.press("Home");
   await expect(extrapolation).toHaveValue("0");
   const chartLegend = p.locator(".comparison-panel > .legend button");

@@ -283,6 +283,7 @@ export function Viewer({
             paper_bgcolor: "transparent",
             font: { color: styles.color },
             scene: {
+              dragmode: "turntable",
               aspectmode: "manual",
               aspectratio: preserved?.aspectratio ?? { ...defaultAspectRatio },
               xaxis: {
@@ -452,12 +453,6 @@ export function Viewer({
         </button>
       </MetricSelector>
       {!selected.length && <p>Select a measurement to draw its surface.</p>}
-      {multi && (
-        <p>
-          Each measurement uses its highest absolute value across selected
-          charts as 100%. Hover for measured values.
-        </p>
-      )}
       {layers
         .filter((l) => !l.traces.length)
         .map((l) => (

@@ -1438,7 +1438,9 @@ body.resizing-rows {
   cursor: pointer;
 }
 .chart-extrapolation strong {
-  min-width: 42px;
+  display: inline-block;
+  width: 44px;
+  text-align: right;
   color: var(--text);
   font-variant-numeric: tabular-nums;
 }

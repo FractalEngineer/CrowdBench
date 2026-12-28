@@ -46,6 +46,7 @@ import {
   MeasurementsChart,
   MetricSelector,
   chartPattern,
+  ChartSweepButton,
   type Metric,
   type TimeRange,
 } from "./MeasurementsChart";
@@ -175,6 +176,11 @@ export default function App() {
     }
   }
   const [zoom, setZoom] = useState<TimeRange | undefined>(undefined);
+  const [sweepOnly, setSweepOnly] = useState(false);
+  function toggleSweepOnly(active: boolean) {
+    setSweepOnly(active);
+    setZoom(undefined);
+  }
 
   const [visibleColumns, setVisibleColumns] = useState<Key[]>(initialColumns);
   const [fieldMenu, setFieldMenu] = useState(false);
@@ -814,6 +820,10 @@ export default function App() {
                 <section className="panel comparison-panel">
                   <div className="section-heading">
                     <h2>Run review and comparison</h2>
+                    <ChartSweepButton
+                      active={sweepOnly}
+                      onChange={toggleSweepOnly}
+                    />
                     <span>{selected.length} of 3 selected</span>
                   </div>
                   {selected.length ? (
@@ -827,8 +837,11 @@ export default function App() {
                         )}
                         smooth={smooth}
                         onSmoothChange={toggleSmooth}
-                        zoomed={!!zoom}
-                        onResetZoom={() => setZoom(undefined)}
+                        zoomed={!!zoom || sweepOnly}
+                        onResetZoom={() => {
+                          setZoom(undefined);
+                          setSweepOnly(false);
+                        }}
                       />
                       {metrics.some((k) =>
                         selected.some((e) =>
@@ -852,6 +865,7 @@ export default function App() {
                           smooth={smooth}
                           zoom={zoom}
                           onZoomChange={setZoom}
+                          sweepOnly={sweepOnly}
                         />
                       ) : (
                         <p className="comparison-message">

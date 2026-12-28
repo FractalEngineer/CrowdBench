@@ -7,6 +7,7 @@ import { display, format, setupFields, stator } from "./Setup";
 import {
   MeasurementsChart,
   MetricSelector,
+  ChartSweepButton,
   type Metric,
   type TimeRange,
 } from "./MeasurementsChart";
@@ -21,6 +22,11 @@ export function RunPreview({ payload }: { payload: string }) {
   const [metrics, show] = useState<Metric[]>(["throttle", "thrustG"]);
   const [smooth, setSmooth] = useState(false);
   const [zoom, setZoom] = useState<TimeRange | undefined>(undefined);
+  const [sweepOnly, setSweepOnly] = useState(false);
+  function toggleSweepOnly(active: boolean) {
+    setSweepOnly(active);
+    setZoom(undefined);
+  }
   useEffect(() => {
     let live = true;
     async function read() {
@@ -63,13 +69,21 @@ export function RunPreview({ payload }: { payload: string }) {
                     {entry.motorBrand} {entry.motor} · {stator(entry)} ·{" "}
                     {format("kv", String(entry.kv))} KV
                   </h2>
+                  <ChartSweepButton
+                    active={sweepOnly}
+                    onChange={toggleSweepOnly}
+                  />
                   <span>Awaiting review</span>
                 </div>
                 <p>
                   {entry.name} · {measurementCount(entry)} samples
                 </p>
                 {entry.layers ? (
-                  <ChartPlot entries={[entry]} theme="dark" />
+                  <ChartPlot
+                    entries={[entry]}
+                    theme="dark"
+                    sweepOnly={sweepOnly}
+                  />
                 ) : (
                   <>
                     <MetricSelector
@@ -79,8 +93,11 @@ export function RunPreview({ payload }: { payload: string }) {
                       showMotorTelemetry={!!entry.motors.length}
                       smooth={smooth}
                       onSmoothChange={setSmooth}
-                      zoomed={!!zoom}
-                      onResetZoom={() => setZoom(undefined)}
+                      zoomed={!!zoom || sweepOnly}
+                      onResetZoom={() => {
+                        setZoom(undefined);
+                        setSweepOnly(false);
+                      }}
                     />
                     <MeasurementsChart
                       series={[entry]}
@@ -89,6 +106,7 @@ export function RunPreview({ payload }: { payload: string }) {
                       smooth={smooth}
                       zoom={zoom}
                       onZoomChange={setZoom}
+                      sweepOnly={sweepOnly}
                     />
                   </>
                 )}

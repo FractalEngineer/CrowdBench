@@ -22,7 +22,7 @@ import {
   useYAxisScale,
 } from "recharts";
 import type { MouseHandlerDataParam } from "recharts";
-import { RotateCcw } from "lucide-react";
+import { RotateCcw, ZoomIn } from "lucide-react";
 import { sourceTimeMs, type Sample } from "./types";
 import { loadUnits, type LoadUnit } from "./calibration";
 export const metrics = {
@@ -41,6 +41,7 @@ export const isMotorMetric = (key: Metric) =>
   key === "escTemp" || key === "rpm";
 export const CHART_SMOOTH_WINDOW_MS = 250;
 export type TimeRange = [number, number];
+export const SWEEP_TIME_RANGE: TimeRange = [15, 25];
 const MIN_ZOOM_SPAN_SECONDS = 0.2;
 const ZOOM_WHEEL_SENSITIVITY = 0.0015;
 export function chartPattern(index: number) {
@@ -48,6 +49,26 @@ export function chartPattern(index: number) {
   if (kind === 1) return { label: "dashed", dash: "7 4" } as const;
   if (kind === 2) return { label: "dotted", dash: "2 3" } as const;
   return { label: "solid", dash: undefined } as const;
+}
+export function ChartSweepButton({
+  active,
+  onChange,
+}: {
+  active: boolean;
+  onChange: (active: boolean) => void;
+}) {
+  return (
+    <button
+      type="button"
+      className="chart-sweep-view"
+      aria-pressed={active}
+      onClick={() => onChange(!active)}
+      title="Clip the chart to the 15–25 s sweep for higher horizontal resolution"
+    >
+      <ZoomIn size={13} aria-hidden="true" />
+      Sweep only
+    </button>
+  );
 }
 export function MetricSelector({
   selected,
@@ -133,6 +154,13 @@ export type ChartSeries = {
   motors?: number[];
   _efficiency?: (number | undefined)[];
 };
+function inSweepWindow(sample: Sample, range = SWEEP_TIME_RANGE) {
+  const seconds = sample.t / 1000;
+  return seconds >= range[0] && seconds <= range[1];
+}
+export function clipSweepSamples(samples: Sample[], range = SWEEP_TIME_RANGE) {
+  return samples.filter((sample) => inSweepWindow(sample, range));
+}
 const seriesLabel = (series: ChartSeries) =>
   series.notes?.trim() || series.name;
 export const metricUnit = (key: Metric, unit: LoadUnit) =>
@@ -1004,6 +1032,7 @@ export function MeasurementsChart({
   smooth = false,
   zoom,
   onZoomChange,
+  sweepOnly = false,
 }: {
   series: ChartSeries[];
   selected: Metric[];
@@ -1011,6 +1040,7 @@ export function MeasurementsChart({
   smooth?: boolean;
   zoom?: TimeRange;
   onZoomChange?: (range: TimeRange | undefined) => void;
+  sweepOnly?: boolean;
 }) {
   const pointerYRef = useRef<number | undefined>(undefined);
   const chartRef = useRef<HTMLDivElement>(null);
@@ -1019,7 +1049,7 @@ export function MeasurementsChart({
   const [pinned, setPinned] = useState(false);
   const [freePointer, setFreePointer] = useState<FreePointerSample>();
   const seriesKey = series.map((item) => item.id).join("\u0000");
-  const renderedSeries = useMemo(
+  const preparedSeries = useMemo(
     () =>
       series.map((item) => {
         const samples = smooth
@@ -1032,6 +1062,28 @@ export function MeasurementsChart({
         };
       }),
     [series, smooth],
+  );
+  // Smooth with the full recording first, then discard hidden samples so
+  // Recharts does not lay out points that Sweep only will clip away.
+  const renderedSeries = useMemo(
+    () =>
+      sweepOnly
+        ? preparedSeries.map((item) => {
+            const kept = item.samples.flatMap((sample, index) =>
+              inSweepWindow(sample)
+                ? [{ sample, efficiency: item._efficiency?.[index] }]
+                : [],
+            );
+            return {
+              ...item,
+              samples: kept.map(({ sample }) => sample),
+              _efficiency: item._efficiency
+                ? kept.map(({ efficiency }) => efficiency)
+                : undefined,
+            };
+          })
+        : preparedSeries,
+    [preparedSeries, sweepOnly],
   );
   const active = useMemo(
     () =>
@@ -1122,10 +1174,13 @@ export function MeasurementsChart({
     });
     return curves;
   }, [active, renderedSeries, unit]);
-  const fullTimeRange = chartTimeRange(renderedSeries, active);
+  const fullTimeRange = sweepOnly
+    ? SWEEP_TIME_RANGE
+    : chartTimeRange(renderedSeries, active);
   const effectiveZoom =
     zoom && fullTimeRange ? clampTimeRange(zoom, fullTimeRange) : undefined;
-  const xDomain = effectiveZoom ?? ["dataMin", "dataMax"];
+  const xDomain =
+    effectiveZoom ?? (sweepOnly ? SWEEP_TIME_RANGE : ["dataMin", "dataMax"]);
   const visibleSpan = effectiveZoom
     ? effectiveZoom[1] - effectiveZoom[0]
     : undefined;
@@ -1255,7 +1310,7 @@ export function MeasurementsChart({
     pointerYRef.current = undefined;
     setFreePointer(undefined);
     setPinned(false);
-  }, [zoom, seriesKey]);
+  }, [zoom, seriesKey, sweepOnly]);
   useEffect(() => {
     setFreePointer(undefined);
   }, [active, renderedSeries, unit]);
@@ -1296,7 +1351,7 @@ export function MeasurementsChart({
               type="number"
               dataKey="seconds"
               domain={xDomain}
-              allowDataOverflow={!!effectiveZoom}
+              allowDataOverflow={!!effectiveZoom || sweepOnly}
               stroke="var(--muted)"
               tickFormatter={(v) => `${Number(v).toFixed(tickDigits)}s`}
             />

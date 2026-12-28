@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 import {
+  clipSurface,
   displaySurface,
   extrapolateSurface,
   sharedVoltageAxis,
@@ -57,5 +58,31 @@ describe("voltage extrapolation", () => {
     expect(display.x).toEqual([0, 2, 4, 6, 8, 9]);
     expect(display.y).toEqual(grid.y);
     expect(display.z[0]).toEqual([0, 2, 4, 6, 8, 9]);
+  });
+});
+
+describe("sweep-only clipping", () => {
+  it("keeps only surface columns inside the requested time window", () => {
+    const grid = {
+      x: [14, 15, 20, 25, 26],
+      y: [3.8, 4.2],
+      z: [
+        [1, 2, 3, 4, 5],
+        [10, 20, 30, 40, 50],
+      ],
+    };
+    expect(clipSurface(grid, 15, 25)).toEqual({
+      x: [15, 20, 25],
+      y: grid.y,
+      z: [
+        [2, 3, 4],
+        [20, 30, 40],
+      ],
+    });
+    expect(clipSurface(grid, 30, 40)).toEqual({
+      x: [],
+      y: grid.y,
+      z: [[], []],
+    });
   });
 });

@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import {
   chartEfficiency,
+  clipSweepSamples,
   deltaReadout,
   efficiencySeries,
   metricTimeMs,
@@ -172,6 +173,18 @@ describe("chart zoom", () => {
     const minimum = zoomTimeRange(full, full, 0.5, 0.0001);
     expect(minimum?.[0]).toBeCloseTo(4.9, 6);
     expect(minimum?.[1]).toBeCloseTo(5.1, 6);
+  });
+});
+
+describe("sweep-only clipping", () => {
+  it("removes samples outside the 15–25 second sweep", () => {
+    const samples = [14.99, 15, 20, 25, 25.01].map((seconds) => ({
+      ...sample,
+      t: seconds * 1000,
+    }));
+    expect(clipSweepSamples(samples).map((item) => item.t / 1000)).toEqual([
+      15, 20, 25,
+    ]);
   });
 });
 

@@ -90,6 +90,22 @@ export function surface(
 
 export type SurfaceGrid = ReturnType<typeof surface>;
 
+// Trim time columns before Plotly builds the surface mesh and wire overlays.
+export function clipSurface(
+  grid: SurfaceGrid,
+  start: number,
+  end: number,
+): SurfaceGrid {
+  const columns = grid.x.flatMap((value, index) =>
+    value >= start && value <= end ? [index] : [],
+  );
+  return {
+    x: columns.map((index) => grid.x[index]),
+    y: grid.y,
+    z: grid.z.map((row) => columns.map((index) => row[index])),
+  };
+}
+
 // Build one shared voltage axis for every visible surface. Grid points land on
 // exact multiples of the requested resolution so slight differences in
 // measured starting voltages converge onto the same rows. The union endpoints
@@ -176,8 +192,7 @@ export function displaySurface(grid: SurfaceGrid, maxPoints = 60_000) {
   if (stride === 1) return grid;
   const columns: number[] = [];
   for (let j = 0; j < grid.x.length; j += stride) columns.push(j);
-  if (columns.at(-1) !== grid.x.length - 1)
-    columns.push(grid.x.length - 1);
+  if (columns.at(-1) !== grid.x.length - 1) columns.push(grid.x.length - 1);
   return {
     x: columns.map((j) => grid.x[j]),
     y: grid.y,

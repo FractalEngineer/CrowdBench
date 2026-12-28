@@ -36,7 +36,12 @@ import {
   type Filters,
 } from "./Setup";
 import { measurementCount } from "./charts";
-import { chartPattern, metrics, type Metric } from "./MeasurementsChart";
+import {
+  chartPattern,
+  ChartSweepButton,
+  metrics,
+  type Metric,
+} from "./MeasurementsChart";
 
 type ChartLog = Log & { id?: string };
 export const MAX_CHART_COMPARISON = 2;
@@ -46,12 +51,14 @@ export function ChartPlot({
   view,
   compact = false,
   onMetricsChange,
+  sweepOnly = false,
 }: {
   entries: ChartLog[];
   theme: string;
   view?: SavedView;
   compact?: boolean;
   onMetricsChange?: (metrics: Metric[]) => void;
+  sweepOnly?: boolean;
 }) {
   const local = useRef<SavedView>({});
   const charts = useMemo(
@@ -73,6 +80,7 @@ export function ChartPlot({
         savedView={view ?? local.current}
         compact={compact}
         onMetricsChange={onMetricsChange}
+        sweepOnly={sweepOnly}
       />
     </div>
   );
@@ -202,6 +210,7 @@ export function ChartLibrary({
   const [comparisonHeight, setComparisonHeight] = useState(
     initialComparisonHeight,
   );
+  const [sweepOnly, setSweepOnly] = useState(false);
   const [activeMetrics, setActiveMetrics] = useState<Metric[]>([]);
   const [workspaceHeight, setWorkspaceHeight] = useState(0);
   const fieldMenuRef = useRef<HTMLDivElement>(null);
@@ -385,6 +394,7 @@ export function ChartLibrary({
           >
             <CircleHelp size={14} aria-hidden="true" />
           </button>
+          <ChartSweepButton active={sweepOnly} onChange={setSweepOnly} />
           <span>
             {selected.length} of {MAX_CHART_COMPARISON} selected
           </span>
@@ -397,6 +407,7 @@ export function ChartLibrary({
               view={view}
               compact
               onMetricsChange={setActiveMetrics}
+              sweepOnly={sweepOnly}
             />
             <div className="actions legend">
               {selected.map((row, index) => (

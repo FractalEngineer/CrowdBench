@@ -5,6 +5,7 @@ import { RotateCcw } from "lucide-react";
 import { SweepCursor } from "./SweepCursor";
 import type { LoadUnit } from "./calibration";
 import {
+  SWEEP_TIME_RANGE,
   metrics,
   MetricSelector,
   isMotorMetric,
@@ -12,6 +13,7 @@ import {
 } from "./MeasurementsChart";
 type SweepEntry = { id: string; name: string };
 import {
+  clipSurface,
   displaySurface,
   extrapolateSurface,
   lostBattery,
@@ -59,6 +61,7 @@ export function Viewer({
   theme,
   compact = false,
   onMetricsChange,
+  sweepOnly = false,
 }: {
   savedView: SavedView;
   entries: SweepEntry[];
@@ -67,6 +70,7 @@ export function Viewer({
   theme: string;
   compact?: boolean;
   onMetricsChange?: (metrics: Metric[]) => void;
+  sweepOnly?: boolean;
 }) {
   const rows = charts[0].rows;
   const motors = [
@@ -113,7 +117,12 @@ export function Viewer({
           const raw = surface(rows, metric, unit, motor);
           if (isMotorMetric(metric) && !rows[0].run.selected.includes(motor))
             raw.z.forEach((row) => row.fill(null));
-          return sharedVoltages ? extrapolateSurface(raw, sharedVoltages) : raw;
+          const clipped = sweepOnly
+            ? clipSurface(raw, SWEEP_TIME_RANGE[0], SWEEP_TIME_RANGE[1])
+            : raw;
+          return sharedVoltages
+            ? extrapolateSurface(clipped, sharedVoltages)
+            : clipped;
         });
         const peak = multi ? Math.max(...grids.map(surfacePeak)) : 0;
         return grids.map((raw, index) => {
@@ -177,19 +186,38 @@ export function Viewer({
           };
         });
       }),
-    [selected, charts, unit, motor, multi, comparing, nets, sharedVoltages],
+    [
+      selected,
+      charts,
+      unit,
+      motor,
+      multi,
+      comparing,
+      nets,
+      sharedVoltages,
+      sweepOnly,
+    ],
   );
   const axes = useMemo(() => {
     const grids = layers.map((l) => l.grid);
+    const times = grids.flatMap((g) => g.x);
     const voltages = [...new Set(grids.flatMap((g) => g.y))].sort(
       (a, b) => a - b,
     );
     return {
       voltages,
-      start: Math.min(...grids.map((g) => g.x[0])),
-      end: Math.max(...grids.map((g) => g.x.at(-1)!)),
+      start: sweepOnly
+        ? SWEEP_TIME_RANGE[0]
+        : times.length
+          ? Math.min(...times)
+          : 0,
+      end: sweepOnly
+        ? SWEEP_TIME_RANGE[1]
+        : times.length
+          ? Math.max(...times)
+          : 0,
     };
-  }, [layers]);
+  }, [layers, sweepOnly]);
   const hasFaces = layers.some((layer) => layer.traces.length);
   const label = multi
     ? "% of measurement peak"
@@ -277,7 +305,12 @@ export function Viewer({
               hovermode: false,
             },
           },
-          { responsive: true, scrollZoom: true, displaylogo: false },
+          {
+            responsive: true,
+            scrollZoom: true,
+            displaylogo: false,
+            displayModeBar: false,
+          },
         );
         if (active) {
           rememberScene(plot);

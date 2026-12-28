@@ -373,6 +373,16 @@ main {
   color: var(--text);
   border-color: transparent;
 }
+.section-heading > .chart-sweep-view {
+  margin-left: 0;
+  padding: 4px 8px;
+  font-size: 11px;
+}
+.chart-sweep-view[aria-pressed="true"] {
+  border-color: var(--accent);
+  background: color-mix(in srgb, var(--accent) 12%, var(--control));
+  color: var(--accent);
+}
 .section-heading > .actions {
   margin-left: auto;
 }

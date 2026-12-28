@@ -66,6 +66,46 @@ try {
   await expect(p.locator(".runs thead")).toContainText("Run");
   await click("Fields");
   const comparison = p.locator(".comparison-panel");
+  const runChart = comparison.locator(".chart");
+  const runTicks = () =>
+    runChart
+      .locator(".recharts-cartesian-axis-tick-value")
+      .evaluateAll((nodes) =>
+        nodes
+          .map((node) => node.textContent?.trim() ?? "")
+          .filter((text) => text.endsWith("s")),
+      );
+  const fullRunTicks = await runTicks();
+  const fullRunPath = await runChart
+    .locator(".recharts-line-curve")
+    .first()
+    .getAttribute("d");
+  const runSweep = comparison.getByRole("button", {
+    name: "Sweep only",
+    exact: true,
+  });
+  await expect(runSweep).toHaveAttribute("aria-pressed", "false");
+  await runSweep.click();
+  await expect(runSweep).toHaveAttribute("aria-pressed", "true");
+  await expect
+    .poll(async () => Math.min(...(await runTicks()).map(parseFloat)))
+    .toBeGreaterThanOrEqual(15);
+  await expect
+    .poll(async () => Math.max(...(await runTicks()).map(parseFloat)))
+    .toBeLessThanOrEqual(25);
+  const clippedRunPath = await runChart
+    .locator(".recharts-line-curve")
+    .first()
+    .getAttribute("d");
+  expect(clippedRunPath?.length).toBeLessThan(fullRunPath?.length ?? 0);
+  await expect
+    .poll(async () =>
+      Math.abs((await comparison.boundingBox()).height - comparisonHeight),
+    )
+    .toBeLessThan(0.5);
+  await comparison.getByRole("button", { name: "Reset view" }).click();
+  await expect(runSweep).toHaveAttribute("aria-pressed", "false");
+  await expect.poll(runTicks).toEqual(fullRunTicks);
   const comparisonBox = await comparison.boundingBox();
   expect(comparisonBox).not.toBeNull();
   const comparisonHeight = comparisonBox.height;
@@ -465,6 +505,52 @@ try {
       p.getByRole("button", { name: preset, exact: true }),
     ).toHaveCount(0);
   const sweep = p.locator(".sweep-graph");
+  const chartSweep = p.locator(".comparison-panel").getByRole("button", {
+    name: "Sweep only",
+    exact: true,
+  });
+  const readSweepColumns = () =>
+    sweep.evaluate((el) =>
+      (el.data ?? [])
+        .filter((trace) => trace.type === "surface")
+        .map(
+          (trace) =>
+            (trace.x ?? []).filter((value) => typeof value === "number").length,
+        ),
+    );
+  const fullSweepRange = await sweep.evaluate(
+    (el) => el.layout.scene.xaxis.range,
+  );
+  const fullSweepColumns = await readSweepColumns();
+  await expect(chartSweep).toHaveAttribute("aria-pressed", "false");
+  await chartSweep.click();
+  await expect(chartSweep).toHaveAttribute("aria-pressed", "true");
+  await expect
+    .poll(async () =>
+      JSON.stringify(await sweep.evaluate((el) => el.layout.scene.xaxis.range)),
+    )
+    .toBe(JSON.stringify([15, 25]));
+  expect((await readSweepColumns())[0]).toBeLessThan(fullSweepColumns[0]);
+  await expect
+    .poll(async () =>
+      sweep.evaluate((el) => {
+        const values = (el.data ?? []).flatMap((trace) =>
+          (trace.x ?? []).filter((value) => typeof value === "number"),
+        );
+        return (
+          values.length > 0 &&
+          values.every((value) => value >= 15 && value <= 25)
+        );
+      }),
+    )
+    .toBe(true);
+  await chartSweep.click();
+  await expect(chartSweep).toHaveAttribute("aria-pressed", "false");
+  await expect
+    .poll(async () =>
+      JSON.stringify(await sweep.evaluate((el) => el.layout.scene.xaxis.range)),
+    )
+    .toBe(JSON.stringify(fullSweepRange));
   const readChartView = () =>
     sweep.evaluate((el) => ({
       camera: el.layout.scene.camera,
@@ -485,6 +571,11 @@ try {
   await p.mouse.up();
   await p.mouse.wheel(0, -300);
   await p.waitForTimeout(300);
+  await p.mouse.move(
+    sweepBox.x + sweepBox.width - 40,
+    sweepBox.y + sweepBox.height / 2,
+  );
+  await expect(p.locator(".modebar")).toHaveCount(0);
   const reviewedView = JSON.stringify(await readChartView());
   const surfaceVoltage = p.getByLabel("Surface Voltage", { exact: true });
   await surfaceVoltage.check();

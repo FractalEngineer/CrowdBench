@@ -1,9 +1,11 @@
 import {
+  useCallback,
   useEffect,
   useLayoutEffect,
   useMemo,
   useRef,
   useState,
+  type CSSProperties,
   type PointerEvent as ReactPointerEvent,
   type ReactNode,
   type RefObject,
@@ -20,6 +22,7 @@ import {
   usePlotArea,
   useXAxisScale,
   useYAxisScale,
+  ZIndexLayer,
 } from "recharts";
 import type { MouseHandlerDataParam } from "recharts";
 import { RotateCcw, ZoomIn } from "lucide-react";
@@ -42,6 +45,7 @@ export const isMotorMetric = (key: Metric) =>
   key === "escTemp" || key === "rpm";
 export const CHART_SMOOTH_WINDOW_MS = 250;
 export type TimeRange = [number, number];
+export type PinnedPoint = { seconds: number; yRatio?: number };
 export const SWEEP_TIME_RANGE: TimeRange = [15, 25];
 const MIN_ZOOM_SPAN_SECONDS = 0.2;
 const ZOOM_WHEEL_SENSITIVITY = 0.0015;
@@ -845,6 +849,138 @@ function ChartCursor({
     </g>
   );
 }
+function PinnedSampleDot({
+  x,
+  yAxisId,
+  value,
+  color,
+}: {
+  x: number;
+  yAxisId: Metric;
+  value: number | undefined;
+  color: string;
+}) {
+  const yScale = useYAxisScale(yAxisId);
+  if (value === undefined || !yScale) return null;
+  const y = yScale(value);
+  if (y === undefined) return null;
+  return (
+    <circle
+      cx={x}
+      cy={y}
+      r={3}
+      fill={color}
+      stroke="#fff"
+      strokeWidth={1.5}
+      pointerEvents="none"
+    />
+  );
+}
+type PinnedPosition = { x: number; y: number };
+function PinnedCursor({
+  pinned,
+  series,
+  active,
+  unit,
+  onPosition,
+}: {
+  pinned?: PinnedPoint;
+  series: ChartSeries[];
+  active: Metric[];
+  unit: LoadUnit;
+  onPosition: (position: PinnedPosition | undefined) => void;
+}) {
+  const plotArea = usePlotArea();
+  const xScale = useXAxisScale();
+  const x = pinned && xScale ? xScale(pinned.seconds) : undefined;
+  const pointX = typeof x === "number" && Number.isFinite(x) ? x : undefined;
+  const horizontalY =
+    pinned?.yRatio !== undefined && plotArea
+      ? plotArea.y + pinned.yRatio * plotArea.height
+      : undefined;
+  useEffect(() => {
+    if (!pinned || !plotArea || pointX === undefined) {
+      onPosition(undefined);
+      return;
+    }
+    onPosition({
+      x: pointX,
+      y: horizontalY ?? plotArea.y + plotArea.height / 2,
+    });
+  }, [horizontalY, onPosition, pinned, plotArea, pointX]);
+  if (!pinned || !plotArea || pointX === undefined) return null;
+  const timeMs = pinned.seconds * 1000;
+  return (
+    <g className="chart-crosshair chart-pinned-crosshair" aria-hidden="true">
+      <line
+        x1={pointX}
+        y1={plotArea.y}
+        x2={pointX}
+        y2={plotArea.y + plotArea.height}
+        stroke="var(--muted)"
+        strokeWidth={1}
+        strokeDasharray="3 3"
+        pointerEvents="none"
+      />
+      {horizontalY !== undefined && (
+        <line
+          x1={plotArea.x}
+          y1={horizontalY}
+          x2={plotArea.x + plotArea.width}
+          y2={horizontalY}
+          stroke="var(--muted)"
+          strokeWidth={1}
+          strokeDasharray="3 3"
+          pointerEvents="none"
+        />
+      )}
+      {series.flatMap((current) =>
+        active.flatMap((key) => {
+          if (isMotorMetric(key)) {
+            return (current.motors ?? []).flatMap((motor) => {
+              const value = interpolatedValue(
+                current,
+                timeMs,
+                key,
+                motor,
+                unit,
+              );
+              return value === undefined
+                ? []
+                : [
+                    <PinnedSampleDot
+                      key={`${current.id}-${key}-${motor}`}
+                      x={pointX}
+                      yAxisId={key}
+                      value={value}
+                      color={metrics[key].color}
+                    />,
+                  ];
+            });
+          }
+          const value = interpolatedValue(
+            current,
+            timeMs,
+            key,
+            undefined,
+            unit,
+          );
+          return value === undefined
+            ? []
+            : [
+                <PinnedSampleDot
+                  key={`${current.id}-${key}`}
+                  x={pointX}
+                  yAxisId={key}
+                  value={value}
+                  color={metrics[key].color}
+                />,
+              ];
+        }),
+      )}
+    </g>
+  );
+}
 type TooltipProps = {
   active?: boolean;
   label?: string | number;
@@ -1037,6 +1173,54 @@ function ChartPointerTip({
     </>
   );
 }
+function PinnedTooltip({
+  pinned,
+  position,
+  series,
+  active,
+  unit,
+  chartRef,
+}: {
+  pinned?: PinnedPoint;
+  position?: PinnedPosition;
+  series: ChartSeries[];
+  active: Metric[];
+  unit: LoadUnit;
+  chartRef: RefObject<HTMLDivElement | null>;
+}) {
+  const tooltipRef = useRef<HTMLDivElement>(null);
+  const [style, setStyle] = useState<CSSProperties>({ left: 4, top: 4 });
+  useLayoutEffect(() => {
+    const tip = tooltipRef.current;
+    const chart = chartRef.current;
+    if (!pinned || !position || !tip || !chart) return;
+    const width = chart.clientWidth;
+    const height = chart.clientHeight;
+    const tipWidth = tip.offsetWidth;
+    const tipHeight = tip.offsetHeight;
+    let left = position.x + 10;
+    if (left + tipWidth > width - 4) left = position.x - tipWidth - 10;
+    left = Math.max(4, Math.min(left, width - tipWidth - 4));
+    let top = position.y + 10;
+    if (top + tipHeight > height - 4) top = position.y - tipHeight - 10;
+    top = Math.max(12, Math.min(top, height - tipHeight - 4));
+    setStyle((current) =>
+      current.left === left && current.top === top ? current : { left, top },
+    );
+  }, [active, chartRef, pinned, position, series, unit]);
+  if (!pinned) return null;
+  return (
+    <div ref={tooltipRef} className="chart-pinned-tooltip" style={style}>
+      <ChartTooltip
+        active
+        label={String(pinned.seconds)}
+        series={series}
+        activeMetrics={active}
+        unit={unit}
+      />
+    </div>
+  );
+}
 export function MeasurementsChart({
   series,
   selected,
@@ -1045,6 +1229,8 @@ export function MeasurementsChart({
   zoom,
   onZoomChange,
   sweepOnly = false,
+  initialPinnedPoint,
+  onPinnedPointChange,
 }: {
   series: ChartSeries[];
   selected: Metric[];
@@ -1053,14 +1239,29 @@ export function MeasurementsChart({
   zoom?: TimeRange;
   onZoomChange?: (range: TimeRange | undefined) => void;
   sweepOnly?: boolean;
+  initialPinnedPoint?: PinnedPoint;
+  onPinnedPointChange?: (point: PinnedPoint | undefined) => void;
 }) {
   const pointerYRef = useRef<number | undefined>(undefined);
   const chartRef = useRef<HTMLDivElement>(null);
   const scaleProbeRef = useRef<PlotScaleProbeState>({ yScales: {} });
-  const pinnedRef = useRef(false);
-  const [pinned, setPinned] = useState(false);
+  const [pinned, setPinned] = useState<PinnedPoint | undefined>(
+    initialPinnedPoint,
+  );
+  const pinnedRef = useRef(initialPinnedPoint !== undefined);
+  const [pinnedPosition, setPinnedPosition] = useState<PinnedPosition>();
   const [freePointer, setFreePointer] = useState<FreePointerSample>();
   const seriesKey = series.map((item) => item.id).join("\u0000");
+  const resetKey = `${zoom?.[0] ?? ""}:${zoom?.[1] ?? ""}|${seriesKey}|${sweepOnly}`;
+  const resetKeyRef = useRef(resetKey);
+  const updatePinnedPosition = useCallback((next?: PinnedPosition) => {
+    setPinnedPosition((current) => {
+      if (!current && !next) return current;
+      if (current && next && current.x === next.x && current.y === next.y)
+        return current;
+      return next;
+    });
+  }, []);
   const preparedSeries = useMemo(
     () =>
       series.map((item) => {
@@ -1299,7 +1500,17 @@ export function MeasurementsChart({
     pointerYRef.current = y;
     pinnedRef.current = true;
     setFreePointer(undefined);
-    setPinned(true);
+    const area = scaleProbeRef.current.plotArea;
+    const yRatio =
+      area && area.height > 0
+        ? Math.max(0, Math.min(1, (y - area.y) / area.height))
+        : undefined;
+    const next: PinnedPoint = {
+      seconds: Number(state.activeLabel),
+      ...(yRatio !== undefined ? { yRatio } : {}),
+    };
+    setPinned(next);
+    onPinnedPointChange?.(next);
   };
   function clearChartHover() {
     chartRef.current?.querySelector(".recharts-wrapper")?.dispatchEvent(
@@ -1315,15 +1526,21 @@ export function MeasurementsChart({
     pinnedRef.current = false;
     pointerYRef.current = undefined;
     setFreePointer(undefined);
-    setPinned(false);
+    setPinned(undefined);
+    setPinnedPosition(undefined);
+    onPinnedPointChange?.(undefined);
   };
   useEffect(() => {
+    if (resetKeyRef.current === resetKey) return;
+    resetKeyRef.current = resetKey;
     clearChartHover();
     pinnedRef.current = false;
     pointerYRef.current = undefined;
     setFreePointer(undefined);
-    setPinned(false);
-  }, [zoom, seriesKey, sweepOnly]);
+    setPinned(undefined);
+    setPinnedPosition(undefined);
+    onPinnedPointChange?.(undefined);
+  }, [onPinnedPointChange, resetKey]);
   useEffect(() => {
     setFreePointer(undefined);
   }, [active, renderedSeries, unit]);
@@ -1355,6 +1572,15 @@ export function MeasurementsChart({
               onInteract={releasePin}
             />
             <PlotScaleProbe probeRef={scaleProbeRef} active={active} />
+            <ZIndexLayer zIndex={1100}>
+              <PinnedCursor
+                pinned={pinned}
+                series={renderedSeries}
+                active={active}
+                unit={unit}
+                onPosition={updatePinnedPosition}
+              />
+            </ZIndexLayer>
             <CartesianGrid
               stroke="var(--border)"
               strokeDasharray="3 4"
@@ -1407,7 +1633,7 @@ export function MeasurementsChart({
               }
               wrapperStyle={{ zIndex: 5, pointerEvents: "none" }}
               isAnimationActive={false}
-              active={pinned ? true : undefined}
+              active={pinned ? false : undefined}
             />
             {renderedSeries.flatMap((s, index) => {
               const stride = Math.max(1, Math.ceil(s.samples.length / 1000));
@@ -1490,6 +1716,16 @@ export function MeasurementsChart({
       )}
       {pinned && hasSamples && (
         <>
+          {pinnedPosition && (
+            <PinnedTooltip
+              pinned={pinned}
+              position={pinnedPosition}
+              series={renderedSeries}
+              active={active}
+              unit={unit}
+              chartRef={chartRef}
+            />
+          )}
           <div
             className="chart-pin-shield"
             aria-hidden="true"

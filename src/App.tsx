@@ -1,6 +1,13 @@
 import { parseImport } from "./import";
 import { ChartLibrary, ChartPlot, MAX_CHART_COMPARISON } from "./ChartLibrary";
 import type { SavedView } from "./SweepViewer";
+import type { SweepPoint } from "./SweepCursor";
+import {
+  ChartFullscreenButton,
+  ChartShareButton,
+  useChartFullscreen,
+} from "./ChartControls";
+import { parseShareState, shareUrl } from "./share";
 import {
   findCharts,
   readChart,
@@ -49,6 +56,7 @@ import {
   chartPattern,
   ChartSweepButton,
   type Metric,
+  type PinnedPoint,
   type TimeRange,
 } from "./MeasurementsChart";
 import {
@@ -132,10 +140,27 @@ function download(entry: Entry) {
   setTimeout(() => URL.revokeObjectURL(a.href), 1000);
 }
 export default function App() {
-  const [chartsTab, setChartsTab] = useState(false);
+  const [sharedView] = useState(() => parseShareState(window.location.hash));
+  const [chartsTab, setChartsTab] = useState(sharedView?.view === "charts");
   const [charts, setCharts] = useState<Entry[]>([]);
   const [chartIds, selectCharts] = useState<string[]>([]);
-  const chartView = useRef<SavedView>({});
+  const chartView = useRef<SavedView>(
+    sharedView?.view === "charts"
+      ? {
+          camera: sharedView.chart.camera,
+          aspectratio: sharedView.chart.aspectratio,
+          metrics: sharedView.metrics,
+          motor: sharedView.chart.motor,
+          voltageResolution: sharedView.chart.voltageResolution,
+        }
+      : {},
+  );
+  const [chartPoint, setChartPoint] = useState<SweepPoint | undefined>(
+    sharedView?.view === "charts" ? sharedView.chart.point : undefined,
+  );
+  const [chartSweepOnly, setChartSweepOnly] = useState(
+    sharedView?.view === "charts" ? sharedView.sweepOnly : false,
+  );
 
   const [review, submit] = useState<Entry | null>(null);
   const [light, theme] = useState(localStorage.theme === "light"),
@@ -159,14 +184,13 @@ export default function App() {
   const [filter, search] = useState(""),
     [sort, order] = useState<Key | null>("submittedAt"),
     [direction, reverse] = useState(-1);
-  const [metrics, show] = useState<Metric[]>([
-    "throttle",
-    "current",
-    "power",
-    "thrustG",
-    "efficiency",
-  ]);
+  const [metrics, show] = useState<Metric[]>(
+    sharedView?.view === "runs"
+      ? sharedView.metrics
+      : ["throttle", "current", "power", "thrustG", "efficiency"],
+  );
   const [smooth, setSmooth] = useState(() => {
+    if (sharedView?.view === "runs") return sharedView.smooth;
     try {
       return localStorage.getItem("crowdbench-smooth") === "true";
     } catch {
@@ -181,8 +205,16 @@ export default function App() {
       /* The chart filter still works when storage is unavailable. */
     }
   }
-  const [zoom, setZoom] = useState<TimeRange | undefined>(undefined);
-  const [sweepOnly, setSweepOnly] = useState(false);
+  const [zoom, setZoom] = useState<TimeRange | undefined>(
+    sharedView?.view === "runs" ? sharedView.zoom : undefined,
+  );
+  const [sweepOnly, setSweepOnly] = useState(
+    sharedView?.view === "runs" ? sharedView.sweepOnly : false,
+  );
+  const [pinnedRunPoint, setPinnedRunPoint] = useState<PinnedPoint | undefined>(
+    sharedView?.view === "runs" ? sharedView.point : undefined,
+  );
+  const [fullscreen, setFullscreen] = useChartFullscreen();
   function toggleSweepOnly(active: boolean) {
     setSweepOnly(active);
     setZoom(undefined);
@@ -197,6 +229,7 @@ export default function App() {
   const fieldMenuRef = useRef<HTMLDivElement>(null);
   const workspaceRef = useRef<HTMLDivElement>(null);
   const clearSelectionRef = useRef<HTMLInputElement>(null);
+  const previousRunIdsRef = useRef<string | undefined>(undefined);
   const demo = ready && !entries.length;
   const data = demo ? examples : entries;
 
@@ -279,9 +312,17 @@ export default function App() {
         )
         .map((e) => e.id)
         .filter((id) => !preferredCharts.includes(id));
-      selectCharts(
-        [...preferredCharts, ...fallbackCharts].slice(0, MAX_CHART_COMPARISON),
-      );
+      const nextCharts =
+        sharedView?.view === "charts"
+          ? sharedView.ids
+              .filter((id) => chartList.some((entry) => entry.id === id))
+              .slice(0, MAX_CHART_COMPARISON)
+          : [...preferredCharts, ...fallbackCharts].slice(
+              0,
+              MAX_CHART_COMPARISON,
+            );
+      selectCharts(nextCharts);
+      if (!nextCharts.length) setChartPoint(undefined);
       db.close();
       items.push(...community);
       setEntries(items);
@@ -289,7 +330,12 @@ export default function App() {
       const preferred = defaultComparison.filter((id) =>
         available.includes(id),
       );
-      select([...new Set([...preferred, ...available])].slice(0, 2));
+      const nextRuns =
+        sharedView?.view === "runs"
+          ? sharedView.ids.filter((id) => available.includes(id)).slice(0, 3)
+          : [...new Set([...preferred, ...available])].slice(0, 2);
+      select(nextRuns);
+      if (!nextRuns.length) setPinnedRunPoint(undefined);
       loaded(true);
     });
   }, []);
@@ -317,6 +363,18 @@ export default function App() {
     if (clearSelectionRef.current)
       clearSelectionRef.current.indeterminate = ids.length > 1;
   }, [ids.length, chartsTab, adding]);
+  useEffect(() => {
+    if (!ready) return;
+    const key = ids.join("\u0000");
+    if (previousRunIdsRef.current === undefined) {
+      previousRunIdsRef.current = key;
+      return;
+    }
+    if (previousRunIdsRef.current !== key) {
+      previousRunIdsRef.current = key;
+      setPinnedRunPoint(undefined);
+    }
+  }, [ids, ready]);
   useEffect(() => {
     if (adding) return;
     const node = workspaceRef.current;
@@ -400,6 +458,20 @@ export default function App() {
     else return;
     e.preventDefault();
     resizeComparison(next);
+  }
+  function createRunShareLink() {
+    return shareUrl(
+      {
+        view: "runs",
+        ids,
+        metrics,
+        sweepOnly,
+        smooth,
+        zoom,
+        point: pinnedRunPoint,
+      },
+      window.location.href,
+    );
   }
   function navigate(
     next: boolean,
@@ -782,6 +854,10 @@ export default function App() {
               select={selectCharts}
               theme={light ? "light" : "dark"}
               view={chartView.current}
+              sweepOnly={chartSweepOnly}
+              onSweepOnlyChange={setChartSweepOnly}
+              selectedPoint={chartPoint}
+              onSelectedPointChange={setChartPoint}
               busy={busy}
               perform={perform}
               rename={renameChart}
@@ -816,14 +892,24 @@ export default function App() {
                 ref={workspaceRef}
                 style={workspaceStyle}
               >
-                <section className="panel comparison-panel">
+                <section
+                  className={
+                    "panel comparison-panel" +
+                    (fullscreen ? " chart-fullscreen" : "")
+                  }
+                >
                   <div className="section-heading">
                     <h2>Run review and comparison</h2>
                     <ChartSweepButton
                       active={sweepOnly}
                       onChange={toggleSweepOnly}
                     />
-                    <span>{selected.length} of 3 selected</span>
+                    <ChartFullscreenButton
+                      active={fullscreen}
+                      disabled={selected.length === 0}
+                      onChange={setFullscreen}
+                    />
+                    <ChartShareButton createLink={createRunShareLink} />
                   </div>
                   {selected.length ? (
                     <>
@@ -865,6 +951,8 @@ export default function App() {
                           zoom={zoom}
                           onZoomChange={setZoom}
                           sweepOnly={sweepOnly}
+                          initialPinnedPoint={pinnedRunPoint}
+                          onPinnedPointChange={setPinnedRunPoint}
                         />
                       ) : (
                         <p className="comparison-message">
@@ -922,6 +1010,9 @@ export default function App() {
                 <section className="panel runs-panel">
                   <div className="section-heading runs-heading">
                     <h2>Test runs</h2>
+                    <span className="selection-count">
+                      {selected.length} of 3 selected
+                    </span>
                     <div className="table-tools">
                       <div className="field-picker" ref={fieldMenuRef}>
                         <button

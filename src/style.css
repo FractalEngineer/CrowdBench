@@ -396,6 +396,16 @@ main {
   padding: 4px 8px;
   font-size: 11px;
 }
+.section-heading > .chart-heading-action {
+  margin-left: 0;
+  flex-shrink: 0;
+  gap: 4px;
+  padding: 4px 8px;
+  font-size: 11px;
+}
+.section-heading > .chart-heading-action.chart-share-button {
+  margin-left: auto;
+}
 .chart-sweep-view[aria-pressed="true"] {
   border-color: var(--accent);
   background: color-mix(in srgb, var(--accent) 12%, var(--control));
@@ -454,6 +464,11 @@ main {
   inset: 0;
   z-index: 4;
   cursor: pointer;
+}
+.chart-pinned-tooltip {
+  position: absolute;
+  z-index: 5;
+  pointer-events: none;
 }
 .chart svg:focus:not(:focus-visible) {
   outline: none;
@@ -1175,6 +1190,62 @@ dialog summary {
 dialog strong {
   overflow-wrap: anywhere;
 }
+dialog.share-dialog {
+  width: min(620px, 94vw);
+}
+.share-dialog-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  margin-bottom: 10px;
+}
+.share-dialog-head strong {
+  font-size: 16px;
+}
+.share-dialog p {
+  margin: 0 0 10px;
+  color: var(--muted);
+  font-size: 12px;
+}
+.share-dialog input {
+  width: 100%;
+  font-family: monospace;
+  font-size: 12px;
+}
+.share-dialog .actions {
+  margin-top: 12px;
+}
+.chart-share-toast {
+  position: fixed;
+  left: 50%;
+  bottom: 24px;
+  transform: translateX(-50%);
+  z-index: 130;
+  padding: 8px 14px;
+  border: 1px solid var(--accent);
+  border-radius: 4px;
+  background: var(--surface);
+  box-shadow: 0 6px 20px #0007;
+  color: var(--text);
+  font-size: 12px;
+  pointer-events: none;
+}
+.comparison-panel.chart-fullscreen {
+  position: fixed;
+  inset: 0;
+  z-index: 80;
+  width: 100vw;
+  height: 100vh;
+  height: 100dvh;
+  max-height: none;
+  min-height: 0;
+  padding: 18px 24px;
+  border: 0;
+  border-radius: 0;
+  background: var(--surface);
+  box-shadow: none;
+}
 
 .workspace {
   --comparison-height: 464px;
@@ -1302,6 +1373,11 @@ body.resizing-rows {
 }
 .runs-heading {
   align-items: flex-start;
+}
+.runs-heading .selection-count {
+  color: var(--muted);
+  font-size: 12px;
+  white-space: nowrap;
 }
 .table-tools {
   display: flex;

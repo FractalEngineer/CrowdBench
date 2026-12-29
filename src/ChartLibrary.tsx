@@ -23,6 +23,13 @@ import {
   X,
 } from "lucide-react";
 import { Viewer, type SavedView } from "./SweepViewer";
+import type { SweepPoint } from "./SweepCursor";
+import {
+  ChartFullscreenButton,
+  ChartShareButton,
+  useChartFullscreen,
+} from "./ChartControls";
+import { shareUrl } from "./share";
 import { prepareSweep, lostBattery, startVoltage } from "./sweep";
 import { ChartTitle } from "./ChartTitle";
 import { isCommunity, libraryRows, type LibraryRow } from "./library";
@@ -53,6 +60,8 @@ export function ChartPlot({
   compact = false,
   onMetricsChange,
   sweepOnly = false,
+  selectedPoint,
+  onSelectedPointChange,
 }: {
   entries: ChartLog[];
   theme: string;
@@ -60,6 +69,8 @@ export function ChartPlot({
   compact?: boolean;
   onMetricsChange?: (metrics: Metric[]) => void;
   sweepOnly?: boolean;
+  selectedPoint?: SweepPoint;
+  onSelectedPointChange?: (point: SweepPoint | undefined) => void;
 }) {
   const local = useRef<SavedView>({});
   const charts = useMemo(
@@ -82,6 +93,8 @@ export function ChartPlot({
         compact={compact}
         onMetricsChange={onMetricsChange}
         sweepOnly={sweepOnly}
+        selectedPoint={selectedPoint}
+        onSelectedPointChange={onSelectedPointChange}
       />
     </div>
   );
@@ -190,6 +203,10 @@ export function ChartLibrary({
   remove,
   edit,
   publish,
+  sweepOnly,
+  onSweepOnlyChange,
+  selectedPoint,
+  onSelectedPointChange,
 }: Actions & {
   entries: Entry[];
   ids: string[];
@@ -200,6 +217,10 @@ export function ChartLibrary({
   remove: (row: LibraryRow) => Promise<void>;
   edit: (entry: Entry) => void;
   publish: (entry: Entry) => void;
+  sweepOnly: boolean;
+  onSweepOnlyChange: (active: boolean) => void;
+  selectedPoint?: SweepPoint;
+  onSelectedPointChange?: (point: SweepPoint | undefined) => void;
 }) {
   const [query, search] = useState("");
   const [filters, change] = useState<Filters>({});
@@ -211,9 +232,9 @@ export function ChartLibrary({
   const [comparisonHeight, setComparisonHeight] = useState(
     initialComparisonHeight,
   );
-  const [sweepOnly, setSweepOnly] = useState(false);
   const [activeMetrics, setActiveMetrics] = useState<Metric[]>([]);
   const [workspaceHeight, setWorkspaceHeight] = useState(0);
+  const [fullscreen, setFullscreen] = useChartFullscreen();
   const fieldMenuRef = useRef<HTMLDivElement>(null);
   const workspaceRef = useRef<HTMLDivElement>(null);
   const clearSelectionRef = useRef<HTMLInputElement>(null);
@@ -385,7 +406,11 @@ export function ChartLibrary({
 
   return (
     <div className="workspace" ref={workspaceRef} style={workspaceStyle}>
-      <section className="panel comparison-panel">
+      <section
+        className={
+          "panel comparison-panel" + (fullscreen ? " chart-fullscreen" : "")
+        }
+      >
         <div className="section-heading">
           <h2>Chart review and comparison</h2>
           <button
@@ -395,10 +420,32 @@ export function ChartLibrary({
           >
             <CircleHelp size={14} aria-hidden="true" />
           </button>
-          <ChartSweepButton active={sweepOnly} onChange={setSweepOnly} />
-          <span>
-            {selected.length} of {MAX_CHART_COMPARISON} selected
-          </span>
+          <ChartSweepButton active={sweepOnly} onChange={onSweepOnlyChange} />
+          <ChartFullscreenButton
+            active={fullscreen}
+            disabled={selected.length === 0}
+            onChange={setFullscreen}
+          />
+          <ChartShareButton
+            createLink={() =>
+              shareUrl(
+                {
+                  view: "charts",
+                  ids,
+                  metrics: view.metrics ?? activeMetrics,
+                  sweepOnly,
+                  chart: {
+                    camera: view.camera,
+                    aspectratio: view.aspectratio,
+                    motor: view.motor,
+                    voltageResolution: view.voltageResolution,
+                    point: selectedPoint,
+                  },
+                },
+                window.location.href,
+              )
+            }
+          />
         </div>
         {selected.length ? (
           <>
@@ -409,6 +456,8 @@ export function ChartLibrary({
               compact
               onMetricsChange={setActiveMetrics}
               sweepOnly={sweepOnly}
+              selectedPoint={selectedPoint}
+              onSelectedPointChange={onSelectedPointChange}
             />
             <div className="actions legend">
               {selected.map((row, index) => (
@@ -465,6 +514,9 @@ export function ChartLibrary({
       <section className="panel runs-panel">
         <div className="section-heading runs-heading">
           <h2>3D charts</h2>
+          <span className="selection-count">
+            {selected.length} of {MAX_CHART_COMPARISON} selected
+          </span>
           <div className="table-tools">
             <div className="field-picker" ref={fieldMenuRef}>
               <button

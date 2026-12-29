@@ -2,7 +2,7 @@ import type { Data, Scene, PlotlyHTMLElement } from "plotly.js";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { RotateCcw } from "lucide-react";
 
-import { SweepCursor } from "./SweepCursor";
+import { SweepCursor, type SweepPoint } from "./SweepCursor";
 import type { LoadUnit } from "./calibration";
 import {
   SWEEP_TIME_RANGE,
@@ -102,6 +102,8 @@ export function Viewer({
   compact = false,
   onMetricsChange,
   sweepOnly = false,
+  selectedPoint,
+  onSelectedPointChange,
 }: {
   savedView: SavedView;
   entries: SweepEntry[];
@@ -111,6 +113,8 @@ export function Viewer({
   compact?: boolean;
   onMetricsChange?: (metrics: Metric[]) => void;
   sweepOnly?: boolean;
+  selectedPoint?: SweepPoint;
+  onSelectedPointChange?: (point: SweepPoint | undefined) => void;
 }) {
   const motorCount = Math.max(
     0,
@@ -519,6 +523,8 @@ export function Viewer({
                   `Chart ${index + 1}`,
               )}
               unit={unit}
+              selectedPoint={selectedPoint}
+              onSelectedPointChange={onSelectedPointChange}
             />
           )}
         </div>

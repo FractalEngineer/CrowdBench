@@ -13,6 +13,7 @@ import type { SurfaceGrid } from "./sweep";
 
 type Coordinate = { seconds: number; voltage: number };
 type Pick = Coordinate & { layer: number; left: number; top: number };
+export type SweepPoint = Coordinate & { layer?: number };
 export type CursorLayer = {
   raw: SurfaceGrid;
   grid: SurfaceGrid;
@@ -22,6 +23,28 @@ export type CursorLayer = {
   visible: boolean;
   traceCount: number;
 };
+
+function initialPick(
+  point: SweepPoint | undefined,
+  layers: CursorLayer[],
+): Pick | undefined {
+  if (!point) return undefined;
+  const requested = point.layer;
+  const firstVisible = layers.findIndex((layer) => layer.visible);
+  const layer =
+    requested !== undefined &&
+    requested < layers.length &&
+    layers[requested]?.visible
+      ? requested
+      : Math.max(0, firstVisible);
+  return {
+    seconds: point.seconds,
+    voltage: point.voltage,
+    layer,
+    left: 0,
+    top: 0,
+  };
+}
 
 function bracket(values: number[], target: number) {
   let lo = 0;
@@ -248,15 +271,33 @@ export function SweepCursor({
   layers,
   names,
   unit,
+  selectedPoint,
+  onSelectedPointChange,
 }: {
   plot: PlotlyHTMLElement;
   layers: CursorLayer[];
   names: string[];
   unit: LoadUnit;
+  selectedPoint?: SweepPoint;
+  onSelectedPointChange?: (point: SweepPoint | undefined) => void;
 }) {
   const canvas = useRef<HTMLCanvasElement>(null);
   const [hover, setHover] = useState<Pick>();
-  const [locked, setLocked] = useState<Pick>();
+  const [locked, setLocked] = useState<Pick | undefined>(() =>
+    initialPick(selectedPoint, layers),
+  );
+  const lockedRef = useRef(locked);
+  const notifyRef = useRef(onSelectedPointChange);
+  notifyRef.current = onSelectedPointChange;
+  function updateLocked(next?: Pick) {
+    lockedRef.current = next;
+    setLocked(next);
+    notifyRef.current?.(
+      next
+        ? { seconds: next.seconds, voltage: next.voltage, layer: next.layer }
+        : undefined,
+    );
+  }
   const point = locked ?? hover;
   const seconds = point?.seconds;
   const voltage = point?.voltage;
@@ -296,7 +337,7 @@ export function SweepCursor({
       if (dragged || !(event.target instanceof HTMLCanvasElement)) return;
       const picked = current;
       clicked = pointer;
-      setLocked((previous) => (previous ? undefined : picked));
+      updateLocked(lockedRef.current ? undefined : picked);
       setHover(undefined);
     }
     function clear() {
@@ -345,7 +386,7 @@ export function SweepCursor({
       setHover(next);
     }
     function escape(event: KeyboardEvent) {
-      if (event.key === "Escape") setLocked(undefined);
+      if (event.key === "Escape") updateLocked(undefined);
     }
 
     if (!plot.on) return;
@@ -430,7 +471,7 @@ export function SweepCursor({
           <div className="tooltip-time">
             {point.seconds.toFixed(3)} s · {point.voltage.toFixed(2)} V start
             {locked && (
-              <button type="button" onClick={() => setLocked(undefined)}>
+              <button type="button" onClick={() => updateLocked(undefined)}>
                 Unlock
               </button>
             )}

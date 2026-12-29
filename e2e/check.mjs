@@ -1,8 +1,13 @@
 import { chromium, expect } from "@playwright/test";
 const browser = await chromium.launch({ channel: "chrome" });
 try {
-  const p = await browser.newPage({ viewport: { width: 1366, height: 850 } });
+  const context = await browser.newContext({
+    viewport: { width: 1366, height: 850 },
+    permissions: ["clipboard-read", "clipboard-write"],
+  });
+  const p = await context.newPage();
   p.setDefaultTimeout(5000);
+  await p.setDefaultNavigationTimeout(30000);
   p.on("pageerror", console.error);
   await p.addInitScript(() =>
     localStorage.setItem("crowdbench-selection", "public-previous"),
@@ -33,6 +38,80 @@ try {
   }
   await p.locator(".recharts-line-curve").first().waitFor();
   await checkDefaults();
+  const runComparisonHeading = p.locator(
+    ".comparison-panel > .section-heading",
+  );
+  await expect(runComparisonHeading).not.toContainText("selected");
+  await expect(p.locator(".runs-panel > .section-heading")).toContainText(
+    "2 of 3 selected",
+  );
+  const runShare = runComparisonHeading.getByRole("button", {
+    name: "Share",
+    exact: true,
+  });
+  const runFullscreen = runComparisonHeading.getByRole("button", {
+    name: "Full screen",
+    exact: true,
+  });
+  await expect(runShare).toBeVisible();
+  await expect(runFullscreen).toBeVisible();
+  await runFullscreen.click();
+  await expect(p.locator(".comparison-panel")).toHaveClass(/chart-fullscreen/);
+  await expect
+    .poll(async () =>
+      Math.round((await p.locator(".comparison-panel").boundingBox()).width),
+    )
+    .toBe(1366);
+  await p
+    .getByRole("button", { name: "Exit full screen", exact: true })
+    .click();
+  await expect(p.locator(".comparison-panel")).not.toHaveClass(
+    /chart-fullscreen/,
+  );
+  const pinnedRunChart = p.locator(".comparison-panel > .chart");
+  const pinnedRunChartBox = await pinnedRunChart.boundingBox();
+  expect(pinnedRunChartBox).not.toBeNull();
+  await p.mouse.move(
+    pinnedRunChartBox.x + pinnedRunChartBox.width * 0.55,
+    pinnedRunChartBox.y + pinnedRunChartBox.height * 0.45,
+  );
+  await p.waitForTimeout(200);
+  await p.mouse.click(
+    pinnedRunChartBox.x + pinnedRunChartBox.width * 0.55,
+    pinnedRunChartBox.y + pinnedRunChartBox.height * 0.45,
+  );
+  await expect(pinnedRunChart).toHaveAttribute("data-pinned", "true");
+  await expect(
+    pinnedRunChart.locator(".chart-pinned-tooltip .tooltip-time"),
+  ).toHaveCount(1);
+  await runShare.click();
+  await expect(p.locator(".chart-share-toast")).toHaveText("Link copied");
+  const runShareUrl = await p.evaluate(() => navigator.clipboard.readText());
+  const sharedRunUrl = new URL(runShareUrl);
+  expect(sharedRunUrl.hash).toMatch(
+    /^#r=20a0d6ab-0614-457d-95e9-b8078cd1ca99,a57c7659-9ee8-4cae-9d8f-247db09d27a6;m=3d;f=0;p=/,
+  );
+  expect(sharedRunUrl.searchParams.has("ids")).toBe(false);
+  expect(runShareUrl.length).toBeLessThan(170);
+  const sharedRun = await context.newPage();
+  sharedRun.setDefaultTimeout(10000);
+  await sharedRun.setDefaultNavigationTimeout(30000);
+  await sharedRun.goto(runShareUrl);
+  await sharedRun.locator(".chart-pinned-tooltip .tooltip-time").waitFor();
+  await expect(sharedRun.locator(".comparison-panel > .chart")).toHaveAttribute(
+    "data-pinned",
+    "true",
+  );
+  await expect(
+    sharedRun.locator(".comparison-panel > .legend button"),
+  ).toHaveCount(2);
+  await expect(
+    sharedRun.getByLabel("Show Thrust", { exact: true }),
+  ).toBeChecked();
+  await sharedRun.close();
+  await pinnedRunChart.click({ position: { x: 20, y: 20 } });
+  await expect(pinnedRunChart).not.toHaveAttribute("data-pinned", "true");
+  await p.mouse.move(0, 0);
   await expect(p.locator(".topbar")).toHaveCount(0);
   const themeToggle = p.locator(
     '.sidebar-footer button[aria-label="Switch theme"]',
@@ -55,7 +134,7 @@ try {
   const newest = p.locator(".runs tbody tr").first();
   await expect(newest.locator('input[type="checkbox"]')).toHaveAttribute(
     "aria-label",
-    "Compare Community Lucid-AIO_FE-SCOUT-v2_1203-12k_HQ-3522_soldered",
+    "Compare Community FE-GWING-AIO_HM-1202.5-11k_HQ3522",
   );
   await expect(newest.locator("td").last()).toContainText("2026");
   await expect(
@@ -542,7 +621,32 @@ try {
   await expect(comparisonHeading.locator("h2")).toHaveText(
     "Chart review and comparison",
   );
-  await expect(comparisonHeading).toContainText("2 of 2 selected");
+  const chartSelectionHeading = p.locator(
+    ".runs-panel > .section-heading.runs-heading",
+  );
+  await expect(chartSelectionHeading).toContainText("2 of 2 selected");
+  await expect(comparisonHeading).not.toContainText("selected");
+  const chartShare = comparisonHeading.getByRole("button", {
+    name: "Share",
+    exact: true,
+  });
+  const chartFullscreen = comparisonHeading.getByRole("button", {
+    name: "Full screen",
+    exact: true,
+  });
+  await expect(chartShare).toBeVisible();
+  await expect(chartFullscreen).toBeVisible();
+  await chartFullscreen.click();
+  await expect(p.locator(".comparison-panel")).toHaveClass(/chart-fullscreen/);
+  await expect
+    .poll(async () =>
+      Math.round((await p.locator(".sweep-graph").boundingBox()).height),
+    )
+    .toBeGreaterThan(500);
+  await p.keyboard.press("Escape");
+  await expect(p.locator(".comparison-panel")).not.toHaveClass(
+    /chart-fullscreen/,
+  );
   const chartLegend = p.locator(".comparison-panel > .legend button");
   await expect(chartLegend).toHaveCount(2);
   await expect(chartLegend.first()).toContainText(
@@ -690,7 +794,7 @@ try {
   await expect(extrapolation).toHaveValue("0");
   await chartLegend.nth(1).click();
   await expect(chartLegend).toHaveCount(1);
-  await expect(comparisonHeading).toContainText("1 of 2 selected");
+  await expect(chartSelectionHeading).toContainText("1 of 2 selected");
   await expect
     .poll(async () => JSON.stringify(await readChartView()))
     .toBe(reviewedView);
@@ -702,7 +806,7 @@ try {
     .first()
     .check();
   await expect(chartLegend).toHaveCount(2);
-  await expect(comparisonHeading).toContainText("2 of 2 selected");
+  await expect(chartSelectionHeading).toContainText("2 of 2 selected");
   await expect
     .poll(async () => JSON.stringify(await readChartView()))
     .toBe(reviewedView);
@@ -802,12 +906,59 @@ try {
     wireOpacity: [0.9, 1],
     wireDash: ["solid", "solid"],
   });
+  const expectedChartView = await readChartView();
+  await chartShare.click();
+  await expect(p.locator(".chart-share-toast")).toHaveText("Link copied");
+  const chartShareUrl = await p.evaluate(() => navigator.clipboard.readText());
+  const sharedChartUrl = new URL(chartShareUrl);
+  expect(sharedChartUrl.hash).toMatch(
+    /^#c=184cf282-c3d6-4fb4-89e1-4ae78e12ee4d,f90dd58c-868a-4c54-a522-db35315df2d5;m=10;x=0\.01;c=/,
+  );
+  expect(chartShareUrl.length).toBeLessThan(220);
+  const sharedChart = await context.newPage();
+  sharedChart.setDefaultTimeout(10000);
+  await sharedChart.setDefaultNavigationTimeout(30000);
+  await sharedChart.goto(chartShareUrl);
+  await sharedChart.locator(".sweep-graph").waitFor();
+  await sharedChart.waitForTimeout(700);
+  await expect(
+    sharedChart.getByLabel("Surface Thrust", { exact: true }),
+  ).toBeChecked();
+  await expect(
+    sharedChart.getByLabel("Surface Efficiency", { exact: true }),
+  ).not.toBeChecked();
+  await expect(
+    sharedChart.getByRole("slider", { name: "Extrapolation" }),
+  ).toHaveValue("3");
+  await expect(
+    sharedChart.locator(".comparison-panel > .legend button"),
+  ).toHaveCount(2);
+  const sharedView = await sharedChart
+    .locator(".sweep-graph")
+    .evaluate((el) => ({
+      camera: el._fullLayout?.scene?.camera ?? el.layout.scene.camera,
+      aspectratio:
+        el._fullLayout?.scene?.aspectratio ?? el.layout.scene.aspectratio,
+    }));
+  for (const axis of ["x", "y", "z"])
+    expect(
+      Math.abs(
+        sharedView.camera.eye[axis] - expectedChartView.camera.eye[axis],
+      ),
+    ).toBeLessThan(0.001);
+  for (const axis of ["x", "y", "z"])
+    expect(
+      Math.abs(
+        sharedView.aspectratio[axis] - expectedChartView.aspectratio[axis],
+      ),
+    ).toBeLessThan(0.001);
+  await sharedChart.close();
   await chartLegend.nth(1).click();
   await expect(chartLegend).toHaveCount(1);
   await expect
     .poll(async () => JSON.stringify(await readChartView()))
     .toBe(reviewedView);
-  await expect(comparisonHeading).toContainText("1 of 2 selected");
+  await expect(chartSelectionHeading).toContainText("1 of 2 selected");
   await expect(
     chartTable.locator('tbody input[type="checkbox"]:not(:checked)').first(),
   ).toBeEnabled();

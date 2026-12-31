@@ -5,6 +5,7 @@ import { unpack } from "./issue";
 import { validateRecord } from "./community";
 import { display, format, setupFields, stator } from "./Setup";
 import {
+  DEFAULT_CURVE_RADIUS,
   MeasurementsChart,
   MetricSelector,
   ChartSweepButton,
@@ -20,7 +21,7 @@ export function RunPreview({ payload }: { payload: string }) {
   }>();
   const [error, fail] = useState(false);
   const [metrics, show] = useState<Metric[]>(["throttle", "thrustG"]);
-  const [smooth, setSmooth] = useState(false);
+  const [smooth, setSmooth] = useState(DEFAULT_CURVE_RADIUS);
   const [zoom, setZoom] = useState<TimeRange | undefined>(undefined);
   const [sweepOnly, setSweepOnly] = useState(false);
   function toggleSweepOnly(active: boolean) {

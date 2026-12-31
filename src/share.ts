@@ -1,4 +1,5 @@
 import {
+  MAX_CURVE_RADIUS,
   metricOrder,
   type Metric,
   type PinnedPoint,
@@ -26,7 +27,7 @@ export type RunShareState = {
   ids: string[];
   metrics: Metric[];
   sweepOnly: boolean;
-  smooth: boolean;
+  smooth: number;
   zoom?: TimeRange;
   point?: PinnedPoint;
 };
@@ -35,6 +36,7 @@ export type ChartShareState = {
   ids: string[];
   metrics: Metric[];
   sweepOnly: boolean;
+  smooth: number;
   chart: SharedChartView;
 };
 export type ShareState = RunShareState | ChartShareState;
@@ -254,17 +256,20 @@ export function parseShareState(hash: string): ShareState | undefined {
   if (!fields) return undefined;
   const metrics = decodeMetrics(fields.get("m") ?? "");
   if (!metrics) return undefined;
+  const flags = Number(fields.get("f") ?? "0");
+  if (!Number.isInteger(flags) || flags < 0 || flags > 1 + MAX_CURVE_RADIUS * 2)
+    return undefined;
+  const sweepOnly = Boolean(flags & 1);
+  const smooth = flags >> 1;
   if (view === "runs") {
-    const flags = Number(fields.get("f") ?? "0");
-    if (!Number.isInteger(flags) || flags < 0 || flags > 3) return undefined;
     const zoom = parseZoom(fields.get("z"));
     const point = parsePinned(fields.get("p"));
     return {
       view,
       ids,
       metrics,
-      sweepOnly: Boolean(flags & 1),
-      smooth: Boolean(flags & 2),
+      sweepOnly,
+      smooth,
       ...(zoom ? { zoom } : {}),
       ...(point ? { point } : {}),
     };
@@ -296,7 +301,8 @@ export function parseShareState(hash: string): ShareState | undefined {
     view,
     ids,
     metrics,
-    sweepOnly: fields.get("f") === "1",
+    sweepOnly,
+    smooth,
     chart,
   };
 }
@@ -311,7 +317,7 @@ export function shareUrl(state: ShareState, baseHref: string) {
   ];
   if (state.view === "runs") {
     prefix = "r";
-    parts.push(`f=${(state.sweepOnly ? 1 : 0) + (state.smooth ? 2 : 0)}`);
+    parts.push(`f=${(state.sweepOnly ? 1 : 0) + state.smooth * 2}`);
     if (state.zoom)
       parts.push(
         `z=${state.zoom.map((value) => formatNumber(value)).join(",")}`,
@@ -324,7 +330,8 @@ export function shareUrl(state: ShareState, baseHref: string) {
     }
   } else {
     prefix = "c";
-    if (state.sweepOnly) parts.push("f=1");
+    const flags = (state.sweepOnly ? 1 : 0) + state.smooth * 2;
+    if (flags) parts.push(`f=${flags}`);
     if (state.chart.voltageResolution !== undefined)
       parts.push(`x=${formatNumber(state.chart.voltageResolution, 2)}`);
     if ((state.chart.motor ?? 0) > 0) parts.push(`mo=${state.chart.motor}`);

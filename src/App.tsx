@@ -51,6 +51,8 @@ import {
   GripHorizontal,
 } from "lucide-react";
 import {
+  DEFAULT_CURVE_RADIUS,
+  MAX_CURVE_RADIUS,
   MeasurementsChart,
   MetricSelector,
   chartPattern,
@@ -190,17 +192,26 @@ export default function App() {
       : ["throttle", "current", "power", "thrustG", "efficiency"],
   );
   const [smooth, setSmooth] = useState(() => {
-    if (sharedView?.view === "runs") return sharedView.smooth;
+    if (sharedView) return sharedView.smooth;
     try {
-      return localStorage.getItem("crowdbench-smooth") === "true";
+      const saved = localStorage.getItem("crowdbench-curve-radius");
+      if (saved !== null) {
+        const value = Number(saved);
+        if (Number.isInteger(value) && value >= 0 && value <= MAX_CURVE_RADIUS)
+          return value;
+      }
+      const legacy = localStorage.getItem("crowdbench-smooth");
+      if (legacy === "true") return DEFAULT_CURVE_RADIUS;
+      if (legacy === "false") return 0;
     } catch {
-      return false;
+      /* The chart filter still works when storage is unavailable. */
     }
+    return DEFAULT_CURVE_RADIUS;
   });
-  function toggleSmooth(next: boolean) {
+  function changeSmoothing(next: number) {
     setSmooth(next);
     try {
-      localStorage.setItem("crowdbench-smooth", String(next));
+      localStorage.setItem("crowdbench-curve-radius", String(next));
     } catch {
       /* The chart filter still works when storage is unavailable. */
     }
@@ -726,6 +737,8 @@ export default function App() {
                   <ChartPlot
                     entries={[draft]}
                     theme={light ? "light" : "dark"}
+                    smooth={smooth}
+                    onSmoothChange={changeSmoothing}
                   />
                 )}
                 <SetupFields draft={draft} entries={setups} />
@@ -856,6 +869,8 @@ export default function App() {
               view={chartView.current}
               sweepOnly={chartSweepOnly}
               onSweepOnlyChange={setChartSweepOnly}
+              smooth={smooth}
+              onSmoothChange={changeSmoothing}
               selectedPoint={chartPoint}
               onSelectedPointChange={setChartPoint}
               busy={busy}
@@ -921,7 +936,7 @@ export default function App() {
                           (e) => e.motors.length > 0,
                         )}
                         smooth={smooth}
-                        onSmoothChange={toggleSmooth}
+                        onSmoothChange={changeSmoothing}
                         zoomed={!!zoom || sweepOnly}
                         onResetZoom={() => {
                           setZoom(undefined);

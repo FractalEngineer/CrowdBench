@@ -96,6 +96,48 @@ export function surface(
 
 export type SurfaceGrid = ReturnType<typeof surface>;
 
+// Smooth each voltage layer across profile time. Zero stays raw, while 1
+// through 10 apply a centered Gaussian average. Linear ramps survive
+// irregular sampling, and missing cells split the row so gaps are never
+// bridged.
+export function smoothSurface(grid: SurfaceGrid, radius: number): SurfaceGrid {
+  if (!(radius > 0)) return grid;
+  const weights = Array.from({ length: radius + 1 }, (_, k) =>
+    Math.exp(-2 * (k / radius) ** 2),
+  );
+  const z = grid.z.map((row) => {
+    const result = row.slice();
+    let start = 0;
+    while (start < row.length) {
+      while (start < row.length && row[start] === null) start++;
+      if (start >= row.length) break;
+      let end = start;
+      while (end + 1 < row.length && row[end + 1] !== null) end++;
+      for (let j = start + 1; j < end; j++) {
+        const center = row[j]!;
+        let correction = 0,
+          total = 1;
+        for (let k = 1; k <= radius && j - k >= start && j + k <= end; k++) {
+          const left = row[j - k]!,
+            right = row[j + k]!;
+          const leftDt = grid.x[j] - grid.x[j - k];
+          const rightDt = grid.x[j + k] - grid.x[j];
+          if (leftDt < 0 || rightDt < 0) break;
+          const span = leftDt + rightDt;
+          const fraction = span ? leftDt / span : 0.5;
+          const pair = left * (1 - fraction) + right * fraction;
+          correction += 2 * weights[k] * (pair - center);
+          total += 2 * weights[k];
+        }
+        result[j] = center + correction / total;
+      }
+      start = end + 1;
+    }
+    return result;
+  });
+  return { ...grid, z };
+}
+
 // Trim time columns before Plotly builds the surface mesh and wire overlays.
 export function clipSurface(
   grid: SurfaceGrid,

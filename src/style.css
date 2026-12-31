@@ -438,12 +438,28 @@ main {
   width: 16px;
   margin-left: 0;
 }
-.metric-selector .chart-smooth-toggle {
+.metric-selector .chart-smoothing {
   margin-left: auto;
   padding-left: 14px;
   border-left: 1px solid var(--border);
   color: var(--text);
   white-space: nowrap;
+}
+.chart-smoothing input[type="range"] {
+  width: 100px;
+  margin: 0;
+  padding: 0;
+  border: 0;
+  border-radius: 0;
+  background: transparent;
+  accent-color: var(--accent);
+  cursor: pointer;
+}
+.chart-smoothing span {
+  min-width: 11ch;
+  font-weight: 400;
+  text-align: left;
+  font-variant-numeric: tabular-nums;
 }
 .metric-selector .chart-reset-view {
   flex-shrink: 0;
@@ -717,7 +733,7 @@ main {
   .metric-selector {
     gap: 10px;
   }
-  .metric-selector .chart-smooth-toggle {
+  .metric-selector .chart-smoothing {
     margin-left: 0;
     padding-left: 0;
     border-left: 0;
@@ -1534,28 +1550,30 @@ body.resizing-rows {
   display: inline-flex;
   align-items: center;
   gap: 6px;
-  padding-left: 10px;
+  padding-left: 14px;
   border-left: 1px solid var(--border);
-  color: var(--muted);
+  color: var(--text);
   font-size: 12px;
   white-space: nowrap;
   cursor: pointer;
 }
 .chart-extrapolation strong {
   display: inline-block;
-  width: 44px;
-  text-align: right;
+  width: 5ch;
+  text-align: left;
   color: var(--text);
+  font-weight: 400;
   font-variant-numeric: tabular-nums;
 }
 .chart-extrapolation input[type="range"] {
-  width: 90px;
+  width: 100px;
   margin: 0;
   padding: 0;
   border: 0;
   border-radius: 0;
   background: transparent;
   accent-color: var(--accent);
+  cursor: pointer;
 }
 .sweep-library .metric-selector .chart-reset-view {
   margin-left: auto;

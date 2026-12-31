@@ -60,6 +60,8 @@ export function ChartPlot({
   compact = false,
   onMetricsChange,
   sweepOnly = false,
+  smooth,
+  onSmoothChange,
   selectedPoint,
   onSelectedPointChange,
 }: {
@@ -69,6 +71,8 @@ export function ChartPlot({
   compact?: boolean;
   onMetricsChange?: (metrics: Metric[]) => void;
   sweepOnly?: boolean;
+  smooth?: number;
+  onSmoothChange?: (value: number) => void;
   selectedPoint?: SweepPoint;
   onSelectedPointChange?: (point: SweepPoint | undefined) => void;
 }) {
@@ -93,6 +97,8 @@ export function ChartPlot({
         compact={compact}
         onMetricsChange={onMetricsChange}
         sweepOnly={sweepOnly}
+        smooth={smooth}
+        onSmoothChange={onSmoothChange}
         selectedPoint={selectedPoint}
         onSelectedPointChange={onSelectedPointChange}
       />
@@ -205,6 +211,8 @@ export function ChartLibrary({
   publish,
   sweepOnly,
   onSweepOnlyChange,
+  smooth,
+  onSmoothChange,
   selectedPoint,
   onSelectedPointChange,
 }: Actions & {
@@ -219,6 +227,8 @@ export function ChartLibrary({
   publish: (entry: Entry) => void;
   sweepOnly: boolean;
   onSweepOnlyChange: (active: boolean) => void;
+  smooth: number;
+  onSmoothChange: (value: number) => void;
   selectedPoint?: SweepPoint;
   onSelectedPointChange?: (point: SweepPoint | undefined) => void;
 }) {
@@ -434,6 +444,7 @@ export function ChartLibrary({
                   ids,
                   metrics: view.metrics ?? activeMetrics,
                   sweepOnly,
+                  smooth,
                   chart: {
                     camera: view.camera,
                     aspectratio: view.aspectratio,
@@ -456,6 +467,8 @@ export function ChartLibrary({
               compact
               onMetricsChange={setActiveMetrics}
               sweepOnly={sweepOnly}
+              smooth={smooth}
+              onSmoothChange={onSmoothChange}
               selectedPoint={selectedPoint}
               onSelectedPointChange={onSelectedPointChange}
             />

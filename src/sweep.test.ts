@@ -5,6 +5,7 @@ import {
   extrapolateSurface,
   prepareSweep,
   sharedVoltageAxis,
+  smoothSurface,
   surface,
   wireGrid,
   type Run,
@@ -88,6 +89,41 @@ describe("sweep-only clipping", () => {
       y: grid.y,
       z: [[], []],
     });
+  });
+});
+
+describe("surface smoothing", () => {
+  it("smooths interior cells while preserving ramps, boundaries and gaps", () => {
+    const grid = {
+      x: [0, 1, 2, 3, 4],
+      y: [3.8, 4.2],
+      z: [
+        [null, 0, 10, 0, null],
+        [0, 1, 2, 3, 4],
+        [0, 0, 10, 0, 0],
+      ],
+    };
+    expect(smoothSurface(grid, 0)).toBe(grid);
+    const light = smoothSurface(grid, 1);
+    expect(light.z[0][2]).toBeLessThan(10);
+    expect(light.z[0][2]).toBeGreaterThan(0);
+    const smoothed = smoothSurface(grid, 2);
+    expect(smoothed.z[0][2]).toBeLessThan(light.z[0][2]!);
+    expect(smoothed.x).toEqual(grid.x);
+    expect(smoothed.y).toEqual(grid.y);
+    expect(smoothed.z[0][0]).toBeNull();
+    expect(smoothed.z[0][1]).toBe(0);
+    expect(smoothed.z[0][2]).toBeLessThan(10);
+    expect(smoothed.z[0][2]).toBeGreaterThan(0);
+    expect(smoothed.z[0][3]).toBe(0);
+    expect(smoothed.z[0][4]).toBeNull();
+    expect(smoothed.z[1][0]).toBe(0);
+    expect(smoothed.z[1][1]).toBeCloseTo(1, 8);
+    expect(smoothed.z[1][2]).toBeCloseTo(2, 8);
+    expect(smoothed.z[1][3]).toBeCloseTo(3, 8);
+    expect(smoothed.z[1][4]).toBe(4);
+    expect(smoothed.z[2][1]).toBeCloseTo(smoothed.z[2][3]!, 8);
+    expect(smoothed.z[2][2]).toBeLessThan(10);
   });
 });
 

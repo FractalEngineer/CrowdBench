@@ -5,6 +5,7 @@ import { RotateCcw } from "lucide-react";
 import { SweepCursor, type SweepPoint } from "./SweepCursor";
 import type { LoadUnit } from "./calibration";
 import {
+  DEFAULT_CURVE_RADIUS,
   SWEEP_TIME_RANGE,
   metrics,
   MetricSelector,
@@ -21,6 +22,7 @@ import {
   hasSurface,
   relativeSurface,
   sharedVoltageAxis,
+  smoothSurface,
   surfacePeak,
   wireGrid,
   type Sweep,
@@ -102,6 +104,8 @@ export function Viewer({
   compact = false,
   onMetricsChange,
   sweepOnly = false,
+  smooth,
+  onSmoothChange,
   selectedPoint,
   onSelectedPointChange,
 }: {
@@ -113,6 +117,8 @@ export function Viewer({
   compact?: boolean;
   onMetricsChange?: (metrics: Metric[]) => void;
   sweepOnly?: boolean;
+  smooth?: number;
+  onSmoothChange?: (value: number) => void;
   selectedPoint?: SweepPoint;
   onSelectedPointChange?: (point: SweepPoint | undefined) => void;
 }) {
@@ -132,6 +138,9 @@ export function Viewer({
   const [selected, setSelected] = useState<Metric[]>(
     () => savedView.metrics ?? defaultMetrics(charts),
   );
+  const [localSmooth, setLocalSmooth] = useState(DEFAULT_CURVE_RADIUS);
+  const smoothValue = smooth ?? localSmooth;
+  const setSmoothValue = onSmoothChange ?? setLocalSmooth;
   const [revision, setRevision] = useState(1);
   const [error, setError] = useState("");
   const graph = useRef<HTMLDivElement>(null);
@@ -153,10 +162,11 @@ export function Viewer({
     () =>
       selected.flatMap((metric) => {
         const grids = charts.map(({ rows }) => {
-          const raw = surface(rows, metric, unit, motor);
+          const unsmoothed = surface(rows, metric, unit, motor);
+          const smoothed = smoothSurface(unsmoothed, smoothValue);
           const clipped = sweepOnly
-            ? clipSurface(raw, SWEEP_TIME_RANGE[0], SWEEP_TIME_RANGE[1])
-            : raw;
+            ? clipSurface(smoothed, SWEEP_TIME_RANGE[0], SWEEP_TIME_RANGE[1])
+            : smoothed;
           return sharedVoltages
             ? extrapolateSurface(clipped, sharedVoltages)
             : clipped;
@@ -233,6 +243,7 @@ export function Viewer({
       nets,
       sharedVoltages,
       sweepOnly,
+      smoothValue,
     ],
   );
   const axes = useMemo(() => {
@@ -264,7 +275,6 @@ export function Viewer({
         plot: PlotlyHTMLElement;
         purge: () => void;
         resize: () => void;
-        revision: number;
       }
     | undefined
   >(undefined);
@@ -275,16 +285,16 @@ export function Viewer({
       savedView.aspectratio = structuredClone(scene.aspectratio);
   };
   // Plotly stores orthographic zoom in aspectratio and pan/rotation in camera.
-  // Keep both even when the last trace is hidden and its canvas is removed.
+  // Keep both in savedView; only user relayout events update them, and only
+  // Reset view clears them.
   useEffect(
     () => () => {
       const current = rendered.current;
       if (!current) return;
-      rememberScene(current.plot);
       current.purge();
       rendered.current = undefined;
     },
-    [hasFaces, savedView],
+    [hasFaces],
   );
   useEffect(() => {
     savedView.metrics = selected;
@@ -306,19 +316,11 @@ export function Viewer({
         const styles = getComputedStyle(el);
         const gridcolor = styles.getPropertyValue("--border");
         const axis = { gridcolor, zerolinecolor: gridcolor, showspikes: false };
-        const current =
-          rendered.current?.revision === revision
-            ? rendered.current.plot
-            : undefined;
-        if (current) rememberScene(current);
-        const liveScene = current ? plotScene(current) : undefined;
-        const preserved = savedView;
-        const camera = liveScene?.camera ??
-          preserved?.camera ?? {
-            eye: { ...defaultEye },
-            up: { x: 0, y: 0, z: 1 },
-            projection: { type: "orthographic" },
-          };
+        const camera = savedView.camera ?? {
+          eye: { ...defaultEye },
+          up: { x: 0, y: 0, z: 1 },
+          projection: { type: "orthographic" },
+        };
         const plot = await P.react(
           el,
           [...layers.flatMap((l) => l.traces)].sort(
@@ -334,8 +336,7 @@ export function Viewer({
             scene: {
               dragmode: "turntable",
               aspectmode: "manual",
-              aspectratio: liveScene?.aspectratio ??
-                preserved?.aspectratio ?? { ...defaultAspectRatio },
+              aspectratio: savedView.aspectratio ?? { ...defaultAspectRatio },
               xaxis: {
                 ...axis,
                 range: [axes.start, axes.end],
@@ -364,7 +365,22 @@ export function Viewer({
           },
         );
         if (active) {
-          rememberScene(plot);
+          if (savedView.camera) {
+            const liveScene = plotScene(plot);
+            const restored: Record<string, unknown> = {};
+            if (
+              JSON.stringify(liveScene?.camera) !==
+              JSON.stringify(savedView.camera)
+            )
+              restored["scene.camera"] = savedView.camera;
+            if (
+              savedView.aspectratio &&
+              JSON.stringify(liveScene?.aspectratio) !==
+                JSON.stringify(savedView.aspectratio)
+            )
+              restored["scene.aspectratio"] = savedView.aspectratio;
+            if (Object.keys(restored).length) await P.relayout(plot, restored);
+          }
           plot.removeAllListeners("plotly_relayout");
           plot.removeAllListeners("plotly_relayouting");
           plot.on("plotly_relayout", () => rememberScene(plot));
@@ -373,7 +389,6 @@ export function Viewer({
             plot,
             purge: () => P.purge(el),
             resize: () => P.Plots.resize(el),
-            revision,
           };
           setPlot(plot);
         }
@@ -441,6 +456,8 @@ export function Viewer({
         onChange={setSelected}
         unit={unit}
         showMotorTelemetry={motors.length > 0}
+        smooth={smoothValue}
+        onSmoothChange={setSmoothValue}
       >
         {selected.some(isMotorMetric) && motors.length > 1 && (
           <select
@@ -460,17 +477,10 @@ export function Viewer({
           className="chart-extrapolation"
           title="Resample surfaces to a shared starting-voltage grid. Off keeps measured layers; 0.20 V, 0.10 V and 0.01 V interpolate between layers and extrapolate slightly at shared edges for smoother cursor readings."
         >
-          <span>
-            Extrapolation{" "}
-            <strong>
-              {voltageResolution === undefined
-                ? "Off"
-                : voltageResolution.toFixed(2) + " V"}
-            </strong>
-          </span>
+          <span>VBat Extrapolation</span>
           <input
             type="range"
-            aria-label="Extrapolation"
+            aria-label="VBat Extrapolation"
             aria-valuetext={
               voltageResolution === undefined
                 ? "Off"
@@ -487,6 +497,11 @@ export function Viewer({
               );
             }}
           />
+          <strong>
+            {voltageResolution === undefined
+              ? "Off"
+              : voltageResolution.toFixed(2) + " V"}
+          </strong>
         </label>
         <button
           type="button"

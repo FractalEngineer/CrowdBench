@@ -89,7 +89,7 @@ try {
   const runShareUrl = await p.evaluate(() => navigator.clipboard.readText());
   const sharedRunUrl = new URL(runShareUrl);
   expect(sharedRunUrl.hash).toMatch(
-    /^#r=20a0d6ab-0614-457d-95e9-b8078cd1ca99,a57c7659-9ee8-4cae-9d8f-247db09d27a6;m=3d;f=0;p=/,
+    /^#r=20a0d6ab-0614-457d-95e9-b8078cd1ca99,a57c7659-9ee8-4cae-9d8f-247db09d27a6;m=3d;f=2;p=/,
   );
   expect(sharedRunUrl.searchParams.has("ids")).toBe(false);
   expect(runShareUrl.length).toBeLessThan(170);
@@ -172,6 +172,32 @@ try {
           .filter((text) => text.endsWith("s")),
       );
   const fullRunTicks = await runTicks();
+  const smoothing = comparison.getByRole("slider", {
+    name: "Smoothing",
+  });
+  const linePaths = () =>
+    runChart
+      .locator(".recharts-line-curve")
+      .evaluateAll((nodes) => nodes.map((node) => node.getAttribute("d")));
+  await expect(smoothing).toHaveValue("1");
+  const defaultSmoothPaths = await linePaths();
+  await smoothing.fill("0");
+  await expect(smoothing).toHaveValue("0");
+  await expect
+    .poll(async () => JSON.stringify(await linePaths()))
+    .not.toBe(JSON.stringify(defaultSmoothPaths));
+  const unsmoothedPaths = await linePaths();
+  await smoothing.press("End");
+  await expect(smoothing).toHaveValue("10");
+  await expect(smoothing).toHaveAttribute(
+    "aria-valuetext",
+    "10 samples each side",
+  );
+  await expect
+    .poll(async () => JSON.stringify(await linePaths()))
+    .not.toBe(JSON.stringify(unsmoothedPaths));
+  await smoothing.fill("1");
+  await expect(smoothing).toHaveValue("1");
   const fullRunPath = await runChart
     .locator(".recharts-line-curve")
     .first()
@@ -692,6 +718,29 @@ try {
     (el) => el.layout.scene.xaxis.range,
   );
   const fullSweepColumns = await readSweepColumns();
+  const chartSmoothing = p
+    .locator(".comparison-panel")
+    .getByRole("slider", { name: "Smoothing", exact: true });
+  const readSurfaceZ = () =>
+    sweep.evaluate((el) =>
+      JSON.stringify(
+        (el.data ?? [])
+          .filter((trace) => trace.type === "surface")
+          .map((trace) => trace.z),
+      ),
+    );
+  await expect(chartSmoothing).toHaveValue("1");
+  const defaultSurfaceZ = await readSurfaceZ();
+  await chartSmoothing.fill("0");
+  await expect(chartSmoothing).toHaveValue("0");
+  await expect.poll(readSurfaceZ).not.toBe(defaultSurfaceZ);
+  const unsmoothedSurfaceZ = await readSurfaceZ();
+  await chartSmoothing.fill("10");
+  await expect(chartSmoothing).toHaveValue("10");
+  await expect.poll(readSurfaceZ).not.toBe(unsmoothedSurfaceZ);
+  await chartSmoothing.fill("1");
+  await expect(chartSmoothing).toHaveValue("1");
+  await expect.poll(readSurfaceZ).toBe(defaultSurfaceZ);
   await expect(chartSweep).toHaveAttribute("aria-pressed", "false");
   await chartSweep.click();
   await expect(chartSweep).toHaveAttribute("aria-pressed", "true");
@@ -721,6 +770,7 @@ try {
       JSON.stringify(await sweep.evaluate((el) => el.layout.scene.xaxis.range)),
     )
     .toBe(JSON.stringify(fullSweepRange));
+  await p.waitForTimeout(350);
   const readChartView = () =>
     sweep.evaluate((el) => ({
       camera: el._fullLayout?.scene?.camera ?? el.layout.scene.camera,
@@ -764,7 +814,9 @@ try {
   await expect
     .poll(async () => JSON.stringify(await readChartView()))
     .toBe(reviewedView);
-  const extrapolation = p.getByRole("slider", { name: "Extrapolation" });
+  const extrapolation = p.getByRole("slider", {
+    name: "VBat Extrapolation",
+  });
   await expect(extrapolation).toHaveValue("0");
   await expect(p.locator(".chart-extrapolation strong")).toHaveText("Off");
   const extrapolationBox = await extrapolation.boundingBox();
@@ -912,7 +964,7 @@ try {
   const chartShareUrl = await p.evaluate(() => navigator.clipboard.readText());
   const sharedChartUrl = new URL(chartShareUrl);
   expect(sharedChartUrl.hash).toMatch(
-    /^#c=184cf282-c3d6-4fb4-89e1-4ae78e12ee4d,f90dd58c-868a-4c54-a522-db35315df2d5;m=10;x=0\.01;c=/,
+    /^#c=184cf282-c3d6-4fb4-89e1-4ae78e12ee4d,f90dd58c-868a-4c54-a522-db35315df2d5;m=10;f=2;x=0\.01;c=/,
   );
   expect(chartShareUrl.length).toBeLessThan(220);
   const sharedChart = await context.newPage();
@@ -928,7 +980,10 @@ try {
     sharedChart.getByLabel("Surface Efficiency", { exact: true }),
   ).not.toBeChecked();
   await expect(
-    sharedChart.getByRole("slider", { name: "Extrapolation" }),
+    sharedChart.getByRole("slider", { name: "Smoothing", exact: true }),
+  ).toHaveValue("1");
+  await expect(
+    sharedChart.getByRole("slider", { name: "VBat Extrapolation" }),
   ).toHaveValue("3");
   await expect(
     sharedChart.locator(".comparison-panel > .legend button"),

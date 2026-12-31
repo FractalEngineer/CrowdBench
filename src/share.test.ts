@@ -8,7 +8,7 @@ describe("chart share links", () => {
       ids: ["public-20a0d6ab-0614-457d-95e9-b8078cd1ca99", "local-run-b", "2"],
       metrics: ["throttle", "thrustG", "efficiency"],
       sweepOnly: true,
-      smooth: true,
+      smooth: 4,
       zoom: [15.25, 22.75],
       point: { seconds: 18.125, yRatio: 0.48 },
     };
@@ -20,17 +20,18 @@ describe("chart share links", () => {
     expect(url.pathname).toBe("/CrowdBench/");
     expect(url.searchParams.get("theme")).toBe("dark");
     expect(url.hash).toBe(
-      "#r=20a0d6ab-0614-457d-95e9-b8078cd1ca99,~local-run-b,~2;m=31;f=3;z=15.25,22.75;p=18.125,0.48",
+      "#r=20a0d6ab-0614-457d-95e9-b8078cd1ca99,~local-run-b,~2;m=31;f=9;z=15.25,22.75;p=18.125,0.48",
     );
     expect(parseShareState(url.hash)).toEqual(state);
   });
 
-  it("round trips a 3D setup, camera, extrapolation and locked point", () => {
+  it("round trips a 3D setup, smoothing, camera, extrapolation and locked point", () => {
     const state: ShareState = {
       view: "charts",
       ids: ["public-chart-a", "public-chart-b"],
       metrics: ["thrustG", "efficiency"],
       sweepOnly: true,
+      smooth: 2,
       chart: {
         camera: {
           eye: { x: -0.90062, y: -0.41693, z: 2.22206 },
@@ -46,7 +47,7 @@ describe("chart share links", () => {
     };
     const url = new URL(shareUrl(state, "http://127.0.0.1:5192/CrowdBench/"));
     expect(url.hash).toBe(
-      "#c=chart-a,chart-b;m=30;f=1;x=0.2;mo=1;c=-0.90062,-0.41693,2.22206;a=1.5,0.89,0.72;p=22.32,3.8,0",
+      "#c=chart-a,chart-b;m=30;f=5;x=0.2;mo=1;c=-0.90062,-0.41693,2.22206;a=1.5,0.89,0.72;p=22.32,3.8,0",
     );
     expect(parseShareState(url.hash)).toEqual(state);
   });
@@ -60,7 +61,7 @@ describe("chart share links", () => {
       ids: ["public-good-id"],
       metrics: ["thrustG"],
       sweepOnly: true,
-      smooth: false,
+      smooth: 0,
       point: { seconds: 2 },
     });
     expect(
@@ -70,8 +71,22 @@ describe("chart share links", () => {
       ids: ["public-chart-a"],
       metrics: [],
       sweepOnly: false,
+      smooth: 0,
       chart: { motor: 0 },
     });
+  });
+
+  it("reads old boolean smooth links and rejects an out-of-range radius", () => {
+    expect(parseShareState("#r=good-id;m=0;f=2")).toMatchObject({
+      sweepOnly: false,
+      smooth: 1,
+    });
+    expect(parseShareState("#r=good-id;m=0;f=3")).toMatchObject({
+      sweepOnly: true,
+      smooth: 1,
+    });
+    expect(parseShareState("#r=good-id;m=0;f=21")).toBeTruthy();
+    expect(parseShareState("#r=good-id;m=0;f=22")).toBeUndefined();
   });
 
   it("removes legacy query parameters and preserves unrelated ones", () => {
@@ -84,7 +99,7 @@ describe("chart share links", () => {
           ids: ["local-run-a"],
           metrics: ["current"],
           sweepOnly: false,
-          smooth: false,
+          smooth: 0,
         },
         stale,
       ),
@@ -98,7 +113,7 @@ describe("chart share links", () => {
       ids: ["local-run-a"],
       metrics: ["current"],
       sweepOnly: false,
-      smooth: false,
+      smooth: 0,
     });
   });
 
@@ -113,7 +128,7 @@ describe("chart share links", () => {
           ],
           metrics: ["throttle", "current", "power", "thrustG", "efficiency"],
           sweepOnly: false,
-          smooth: false,
+          smooth: 0,
         },
         "https://fractalengineer.github.io/CrowdBench/",
       ),
@@ -133,6 +148,7 @@ describe("chart share links", () => {
           ],
           metrics: ["thrustG", "efficiency"],
           sweepOnly: false,
+          smooth: 0,
           chart: { motor: 0 },
         },
         "https://fractalengineer.github.io/CrowdBench/",

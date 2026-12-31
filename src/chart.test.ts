@@ -3,12 +3,14 @@ import {
   canonicalizeMotorSeries,
   chartEfficiency,
   clipSweepSamples,
+  curveControls,
+  curveValue,
   deltaReadout,
   efficiencySeries,
   metricTimeMs,
   nearestPlottedPoint,
-  smoothChartSamples,
-  smoothValues,
+  plotSeries,
+  smoothTrace,
   zoomTimeRange,
   type Metric,
   type PlottedCurve,
@@ -43,6 +45,17 @@ describe("chart timeline", () => {
 });
 
 describe("chart efficiency", () => {
+  it("keeps missing battery detections blank even beside valid power", () => {
+    const rows = [0, 20, 40].map((t) => ({
+      ...sample,
+      t,
+      hxTimeMs: t,
+      batteryTimeMs: t,
+      thrustG: 20,
+      power: t === 20 ? undefined : 4,
+    }));
+    expect(efficiencySeries(rows)[1]).toBeUndefined();
+  });
   it("draws zero for zero power and preserves genuinely missing data", () => {
     expect(chartEfficiency({ ...sample, thrustG: 20, power: 0 })).toBe(0);
     expect(chartEfficiency({ ...sample, thrustG: 20, power: 0.5 })).toBe(0);
@@ -61,7 +74,7 @@ describe("chart efficiency", () => {
     expect(low).toBeLessThan(full);
     expect(full).toBe(10);
   });
-  it("smooths narrow efficiency spikes with a centered time window", () => {
+  it("does not average future thrust into efficiency before smoothing", () => {
     const points = [
       [0, 0, 0],
       [20, 10, 0.5],
@@ -78,10 +91,9 @@ describe("chart efficiency", () => {
       power,
     }));
     const values = efficiencySeries(points);
-    expect(values[2]).toBeCloseTo((0 + 0 + 6 + 5 + 6 + 0) / 6, 6);
-    expect(values[2]).toBeLessThan(6);
+    expect(values).toEqual([0, 0, 6, 5, 6, 0]);
   });
-  it("pairs thrust with power interpolated at the load-cell timestamp", () => {
+  it("pairs thrust with the latest power available at the load-cell timestamp", () => {
     const points: Sample[] = [
       {
         t: 0,
@@ -100,67 +112,181 @@ describe("chart efficiency", () => {
         power: 50,
       },
     ];
-    expect(efficiencySeries(points)[1]).toBeCloseTo(15 / 30, 6);
+    expect(efficiencySeries(points)[1]).toBeCloseTo(15 / 10, 6);
   });
 });
 
-describe("chart smoothing", () => {
-  it("preserves linear ramps and centers a symmetric spike", () => {
-    const times = Array.from({ length: 9 }, (_, index) => index * 100);
-    const line = smoothValues(
-      times,
-      times.map((time) => time / 10),
-      250,
-    );
-    expect(line[3]).toBeCloseTo(30, 6);
-    expect(line[4]).toBeCloseTo(40, 6);
-    expect(line[5]).toBeCloseTo(50, 6);
-    const spike = smoothValues(
-      times,
-      times.map((time) => (time === 400 ? 10 : 0)),
-      250,
-    );
-    expect(spike[4]).toBeCloseTo(4, 6);
-    expect(spike[3]).toBeCloseTo(spike[5]!, 6);
+describe("graphical smoothing", () => {
+  const points = [0, 5, 8, 1, 1, 10].map((value, i) => ({
+    seconds: [0, 0.01, 0.05, 0.06, 0.2, 0.22][i],
+    value,
+    seriesIndex: 0,
+    sampleIndex: i,
+    metric: "current" as const,
+  }));
+  it("passes through every observation, without overshooting or moving peaks", () => {
+    for (const radius of [0, 1]) {
+      const curve = points.map((p, i) => ({
+        ...p,
+        controls: i && radius ? curveControls(points, i) : undefined,
+      }));
+      for (const [i, p] of curve.entries()) {
+        expect(curveValue(curve, p.seconds)).toBe(p.value);
+        if (!i) continue;
+        const a = curve[i - 1];
+        for (let j = 1; j < 20; j++) {
+          const value = curveValue(
+            curve,
+            a.seconds + ((p.seconds - a.seconds) * j) / 20,
+          )!;
+          expect(value).toBeGreaterThanOrEqual(
+            Math.min(a.value, p.value) - 1e-9,
+          );
+          expect(value).toBeLessThanOrEqual(Math.max(a.value, p.value) + 1e-9);
+        }
+      }
+    }
   });
-  it("smooths each sensor stream on its own clock and leaves throttle raw", () => {
-    const build = (sampleTime: (index: number) => number) =>
+  it("progressively rounds spikes at the same timestamp", () => {
+    const line = Array.from({ length: 41 }, (_, seconds) => ({
+      ...points[0],
+      seconds,
+      value: seconds === 20 ? 10 : 0,
+    }));
+    let lastPeak = 10;
+    for (let radius = 1; radius <= 10; radius++) {
+      const trace = line.map((p) => ({ ...p }));
+      smoothTrace(trace, radius);
+      const peak = trace[20].value;
+      if (radius === 1) expect(peak).toBe(10);
+      else expect(peak).toBeLessThan(lastPeak);
+      lastPeak = peak;
+      expect(Math.max(...trace.map((p) => p.value))).toBe(peak);
+      expect(trace[19].value).toBeCloseTo(trace[21].value);
+      expect(trace.map((p) => p.seconds)).toEqual(line.map((p) => p.seconds));
+    }
+  });
+  it("preserves irregular linear ramps and isolates gaps and steps", () => {
+    const ramp = points.map((p) => ({ ...p, value: 3 * p.seconds + 1 }));
+    smoothTrace(ramp, 5);
+    ramp.forEach((p) => expect(p.value).toBeCloseTo(3 * p.seconds + 1));
+    for (const boundary of ["hold", "gap"]) {
+      const step = points.map((p, i) => ({
+        ...p,
+        value: i < 3 ? 0 : 1,
+        [boundary]: i === 3,
+      }));
+      smoothTrace(step, 10);
+      expect(step.map((p) => p.value)).toEqual([0, 0, 0, 1, 1, 1]);
+    }
+  });
+  it("holds across command edges and leaves gaps blank", () => {
+    expect(curveValue([points[0], { ...points[1], hold: true }], 0.005)).toBe(
+      0,
+    );
+    expect(
+      curveValue([points[0], { ...points[1], gap: true }], 0.005),
+    ).toBeUndefined();
+  });
+  it("smooths on each trace clock and includes throttle", () => {
+    const build = (
+      sampleTime: (index: number) => number,
+      throttleFor: (index: number) => number = () => 50,
+    ): Sample[] =>
       Array.from({ length: 9 }, (_, index) => ({
+        ...sample,
         t: sampleTime(index),
         batteryTimeMs: index * 100,
         hxTimeMs: index * 100,
         motorTelemetryTimeMs: index * 100,
-        throttle: index < 4 ? 0 : 50,
+        throttle: throttleFor(index),
         voltage: 10,
-        current: index < 4 ? 0 : 10,
-        power: index < 4 ? 0 : 20,
-        thrustG: index < 4 ? 0 : 10,
-        rpm: [index < 4 ? 0 : 1000],
-        escTemperature: [index < 4 ? 20 : 40],
+        current: index === 4 ? 10 : 0,
+        power: index === 4 ? 20 : 0,
+        thrustG: index === 4 ? 10 : 0,
+        rpm: [index === 4 ? 1000 : 0],
+        escTemperature: [index === 4 ? 40 : 20],
       }));
-    const sparse = smoothChartSamples(build((index) => index * 1000));
-    const dense = smoothChartSamples(build((index) => index * 100));
-    expect(sparse.map((sample) => sample.current)).toEqual(
-      dense.map((sample) => sample.current),
+    const active: Metric[] = [
+      "throttle",
+      "voltage",
+      "current",
+      "power",
+      "thrustG",
+      "rpm",
+      "escTemp",
+    ];
+    const sparse = plotSeries(
+      {
+        id: "sparse",
+        name: "",
+        samples: build((index) => index * 1000),
+        motors: [0],
+      },
+      0,
+      active,
+      "g",
+      2,
     );
-    expect(sparse.map((sample) => sample.thrustG)).toEqual(
-      dense.map((sample) => sample.thrustG),
+    const dense = plotSeries(
+      {
+        id: "dense",
+        name: "",
+        samples: build((index) => index * 100),
+        motors: [0],
+      },
+      0,
+      active,
+      "g",
+      2,
     );
-    expect(sparse.map((sample) => sample.rpm?.[0])).toEqual(
-      dense.map((sample) => sample.rpm?.[0]),
+    const curve = (series: typeof sparse, metric: Metric, motor?: number) =>
+      series._curves!.find(
+        (candidate) => candidate.metric === metric && candidate.motor === motor,
+      )!;
+    for (const [metric, motor] of [
+      ["voltage", undefined],
+      ["current", undefined],
+      ["power", undefined],
+      ["thrustG", undefined],
+      ["rpm", 0],
+      ["escTemp", 0],
+    ] as const) {
+      expect(curve(sparse, metric, motor).points.map((p) => p.value)).toEqual(
+        curve(dense, metric, motor).points.map((p) => p.value),
+      );
+    }
+    const steppedSamples = build(
+      (index) => index * 100,
+      (index) => (index < 4 ? 0 : 50),
     );
-    expect(sparse.map((sample) => sample.escTemperature?.[0])).toEqual(
-      dense.map((sample) => sample.escTemperature?.[0]),
+    const raw = curve(
+      plotSeries(
+        { id: "raw", name: "", samples: steppedSamples, motors: [0] },
+        0,
+        ["throttle"],
+        "g",
+        0,
+      ),
+      "throttle",
     );
-    expect(sparse[4].current).toBeCloseTo(7, 6);
-    expect(sparse[4].power).toBeCloseTo(14, 6);
-    expect(sparse[4].thrustG).toBeCloseTo(7, 6);
-    expect(sparse[4].rpm?.[0]).toBeCloseTo(700, 6);
-    expect(sparse[4].escTemperature?.[0]).toBeCloseTo(34, 6);
-    expect(sparse[4].throttle).toBe(50);
-    expect(sparse.map((sample) => sample.t)).toEqual(
-      build((index) => index * 1000).map((sample) => sample.t),
+    expect(raw.points.map((p) => p.value)).toEqual([
+      0, 0, 0, 0, 50, 50, 50, 50, 50,
+    ]);
+    expect(raw.points.every((p) => p.hold)).toBe(true);
+    const smoothed = curve(
+      plotSeries(
+        { id: "smoothed", name: "", samples: steppedSamples, motors: [0] },
+        0,
+        ["throttle"],
+        "g",
+        2,
+      ),
+      "throttle",
     );
+    expect(smoothed.points.every((p) => !p.hold)).toBe(true);
+    expect(smoothed.points[4].value).toBeGreaterThan(0);
+    expect(smoothed.points[4].value).toBeLessThan(50);
   });
 });
 
